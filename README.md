@@ -33,4 +33,6 @@
 ([Comfy-Org/Krea-2](https://huggingface.co/Comfy-Org/Krea-2)), модель Krea 2 Turbo в `diffusion_models`,
 `loras\krea2_depth_control_lora.safetensors`, `loras\krea2_turbo_openpose_controlnet.safetensors`.
 
+Коллегам всё это ставит одним окном «Установщик Krea-студии» (у Алисы, не в этом репо).
+
 Версия — в `version.json`.
