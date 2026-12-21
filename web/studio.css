@@ -251,3 +251,13 @@ input[type=range] { accent-color: var(--brand); padding: 0; background: transpar
 .btn.upd:disabled { animation: none; }
 @keyframes updPulse { 0% { box-shadow: 0 0 0 0 rgba(255,106,176,.65); } 70% { box-shadow: 0 0 0 12px rgba(255,106,176,0); } 100% { box-shadow: 0 0 0 0 rgba(255,106,176,0); } }
 .dlgBox { width: 420px; }
+
+/* ---------- видеопамять: доля Krea + «освободить» ---------- */
+.gm .meter { position: relative; }
+.gm .meter i#vramKrea { position: absolute; left: 0; top: 0; z-index: 1; background: linear-gradient(90deg, #ffa3cf, #ff6ab0); }
+.gm .meter i#vramBar { background: rgba(169,176,255,.45); }
+.gm .meter.hot i#vramBar { background: rgba(255,125,140,.55); }
+.mini.tiny { font-size: 10.5px; padding: 0 6px; margin-left: 6px; vertical-align: 1px; }
+.gm .row { align-items: center; white-space: nowrap; gap: 8px; }
+.gm:first-child { width: 270px; }
+.gx { white-space: nowrap; }
