@@ -193,16 +193,40 @@ SAMPLE = {"sampling_mode": "on", "sampling_mode.temperature": 0.7, "sampling_mod
           "sampling_mode.min_p": 0.05, "sampling_mode.repetition_penalty": 1.05}
 
 
-def describe_graph(image_name, ask=None, sample=False):
-    """Описать картинку текстовым кодировщиком самой Креи (Qwen3-VL 4B) — он и так в памяти."""
-    return {
+# Запасные попытки, когда модель молчит (сразу ставит «конец ответа» — так было на Vera.jpg):
+# нейтральная просьба без слов про наготу, начало ответа уже вписано за модель (молча закончить
+# она не может), другой масштаб картинки и случайная выборка слов.
+RETRY_ASK = ("Describe this picture as a prompt for an image generator: 3 to 6 plain English sentences "
+             "about the person or people, their clothing, pose, the place, the light and the mood. "
+             "Do not mention the art style. Output only the prompt.")
+RETRIES = [  # (просьба, начало ответа, мегапиксели)
+    (RETRY_ASK, "A", 0.6),
+    ("Describe this image in detail in plain English.", "This picture shows", 0.35),
+]
+RAW_TEMPLATE = ("<|im_start|>user\n<|vision_start|><|image_pad|><|vision_end|>{ask}<|im_end|>\n"
+                "<|im_start|>assistant\n<think>\n\n</think>\n\n{prefix}")
+
+
+def describe_graph(image_name, ask=None, sample=False, attempt=0):
+    """Описать картинку текстовым кодировщиком самой Креи (Qwen3-VL 4B) — он и так в памяти.
+    attempt 0 — обычная просьба; 1..len(RETRIES) — запасные (см. RETRIES). Возвращает (граф, начало ответа)."""
+    mp, prefix = 0.6, ""
+    if attempt > 0:
+        ask_r, prefix, mp = RETRIES[min(attempt, len(RETRIES)) - 1]
+        # текст, начинающийся с <|im_start|>, кодировщик берёт как есть (свой шаблон не накладывает)
+        ask = RAW_TEMPLATE.format(ask=ask_r, prefix=prefix)
+        sample = True
+    g = {
         "1": {"class_type": "CLIPLoader", "inputs": {"clip_name": TE, "type": "krea2", "device": "default"}},
         "2": {"class_type": "LoadImage", "inputs": {"image": image_name}},
-        "3": {"class_type": "ImageScaleToTotalPixels", "inputs": {"image": ["2", 0], "upscale_method": "area", "megapixels": 0.6, "resolution_steps": 1}},
+        "3": {"class_type": "ImageScaleToTotalPixels", "inputs": {"image": ["2", 0], "upscale_method": "area", "megapixels": mp, "resolution_steps": 1}},
         "4": {"class_type": "TextGenerate", "inputs": dict({"clip": ["1", 0], "prompt": ask or DESCRIBE_ASK, "image": ["3", 0],
                                                          "max_length": 320, "sampling_mode": "off"}, **(SAMPLE if sample else {}))},
         "5": {"class_type": "PreviewAny", "inputs": {"source": ["4", 0]}},
     }
+    if sample:
+        g["4"]["inputs"]["sampling_mode.seed"] = random.randint(1, 2**31 - 1)
+    return g, prefix
 
 
 # ------------------------------------------------------------------ ComfyUI
@@ -467,11 +491,13 @@ async def _queue(request):
         img = o.get("image") or ""
         if not img:
             raise web.HTTPBadRequest(text='{"error":"нет картинки"}', content_type="application/json")
-        g = describe_graph(img, o.get("ask"), bool(o.get("sample")))
-        if o.get("sample"):
-            g["4"]["inputs"]["sampling_mode.seed"] = random.randint(1, 2**31 - 1)
+        try:
+            attempt = max(0, int(o.get("attempt") or 0))
+        except (TypeError, ValueError):
+            attempt = 0
+        g, prefix = describe_graph(img, o.get("ask"), bool(o.get("sample")), attempt)
         pid = await _post_prompt(g, {"client_id": cid, "tag": {"kind": "describe"}})
-        return web.json_response({"ids": [pid]})
+        return web.json_response({"ids": [pid], "prefix": prefix, "attempts": len(RETRIES)})
 
     prompt = (o.get("prompt") or "").strip()
     if not prompt:
