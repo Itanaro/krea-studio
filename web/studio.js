@@ -358,10 +358,24 @@ function renderCmpLoras() {
 }
 
 /* ---------------------------------------------------------------- описать картинку */
+// Qwen3-VL иногда начинает ответ со служебного хвоста шаблона чата («assistant», <think>…</think>,
+// «Prompt:», кавычки) — в промпт это не должно попадать
+function cleanDescribed(t) {
+  let s = String(t || '');
+  s = s.replace(/<think>[\s\S]*?<\/think>/gi, '').replace(/<\|[^|>]*\|>/g, ' ');
+  for (let i = 0; i < 3; i++) {
+    const before = s;
+    s = s.replace(/^\s*(assistant|user|system|model)\b\s*[:\-]?\s*/i, '')
+         .replace(/^\s*(prompt|image prompt|here is (the|a) prompt[^:]*)\s*:\s*/i, '');
+    if (s === before) break;
+  }
+  s = s.trim().replace(/^["«“]+|["»”]+$/g, '').trim();
+  return s.replace(/\s*\n+\s*/g, ' ').replace(/ {2,}/g, ' ');
+}
 function describeOnce(imageName, attempt) {
   return api('/krea/api/queue', { kind: 'describe', client_id: CID, image: imageName, attempt: attempt || 0 }).then(r => new Promise((resolve, reject) => {
     const pre = r.prefix || '';
-    jobs.set(r.ids[0], { kind: 'describe', resolve: t => resolve(pre ? (pre + (/^[\s,.;:]/.test(t) ? '' : ' ') + t).trim() : t), reject });
+    jobs.set(r.ids[0], { kind: 'describe', resolve: t => { t = cleanDescribed(t); resolve(pre ? (pre + (/^[\s,.;:]/.test(t) ? '' : ' ') + t).trim() : t); }, reject });
     setTimeout(() => { if (jobs.has(r.ids[0])) { jobs.delete(r.ids[0]); reject(new Error('слишком долго — загляни в 📜 Журнал')); } }, 240000);
   }));
 }
@@ -696,7 +710,7 @@ function finish(id, outputs, err, final) {
   const j = jobs.get(id); if (!j) return;
   if (j.kind === 'describe') {
     const vals = Object.values(outputs).filter(o => o && o.text);
-    const t = vals.map(o => String(o.text[0] || '').trim()).find(Boolean);
+    const t = vals.map(o => cleanDescribed(o.text[0])).find(Boolean);
     if (t) j.resolve(t);
     else if (err) j.reject(new Error(err));
     else if (vals.length || final) j.reject(new Error('модель вернула пустой текст'));
