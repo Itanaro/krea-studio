@@ -22,7 +22,8 @@
 окно открывается по адресу `http://127.0.0.1:8188/krea/`.
 
 `launcher\` — запуск с рабочего стола (кладётся в `<папка установки>\krea-studio\`, а `krea-engine.ps1` — в саму папку установки):
-- `Krea студия.vbs` — скрыто включает движок и открывает окно Edge с заставкой «Включаю Krea…»;
+- `krea-studio.pyw` — главный запуск: ярлык ведёт на `ComfyUI_windows_portable\python_embeded\pythonw.exe "<папка>\krea-studio\krea-studio.pyw"`; скрыто включает движок и открывает окно Edge с заставкой «Включаю Krea…» (без VBScript, который в свежих Windows выключен);
+- `Krea студия.vbs` — старый запуск, оставлен для совместимости;
 - `krea-engine.ps1` — включает / выключает ComfyUI (`-Quiet`, `-Stop -Quiet`);
 - `start.html`, `krea.ico`.
 
