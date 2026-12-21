@@ -505,15 +505,16 @@ async def _queue(request):
             sd = seed0 + i if seed0 is not None else random.randint(1, 2**31 - 1)
             jobs.append((base, sd, ""))
 
-    ids = []
+    ids, seeds = [], []
     for i, (st, sd, label) in enumerate(jobs):
+        seeds.append(sd)
         meta = {k: st.get(k) for k in ("prompt", "model", "loras", "format", "quality", "w", "h", "steps", "cfg",
                                         "ref", "control", "strength", "preset")}
         meta.update(seed=sd, group=group, index=i, label=label, compare=bool(label))
         tag = {"kind": "draw", "group": group, "index": i, "total": len(jobs), "label": label,
                "prompt": st["prompt"][:120], "seed": sd}
         ids.append(await _post_prompt(draw_graph(st, sd, prefix), {"client_id": cid, "meta": meta, "tag": tag}))
-    return web.json_response({"ids": ids, "group": group, "w": w, "h": h, "format": fmt})
+    return web.json_response({"ids": ids, "seeds": seeds, "group": group, "w": w, "h": h, "format": fmt})
 
 
 def _png_meta(path):
