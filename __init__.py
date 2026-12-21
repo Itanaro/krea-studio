@@ -765,7 +765,8 @@ async def _restart(request):
     if not os.path.isfile(ENGINE):
         return web.json_response({"ok": False, "error": "не нашла krea-engine.ps1"}, status=500)
     rlog = os.path.join(HOME, "krea-restart.log")
-    cmd = (f"Start-Sleep -Seconds 1; & '{ENGINE}' -Stop -Quiet; Start-Sleep -Seconds 2; & '{ENGINE}' -Quiet")
+    owner = "studio" if _owner() == "studio" else "pult"
+    cmd = (f"Start-Sleep -Seconds 1; & '{ENGINE}' -Stop -Quiet; Start-Sleep -Seconds 2; & '{ENGINE}' -Quiet -Owner {owner}")
     args = ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-Command", cmd]
     # перезапуск должен пережить выключение самой ComfyUI: отдельная группа процессов и выход из «задания» Windows
     # (иначе Windows гасит его вместе с ComfyUI — так было в 1.2/1.3.1: файлы обновлялись, а движок не перезапускался)
@@ -780,6 +781,75 @@ async def _restart(request):
         except OSError as e:
             err = str(e)
     return web.json_response({"ok": False, "error": "не смогла перезапустить: " + err}, status=500)
+
+
+# ------------------------------------------------------------------ закрыли окно — выключаем Krea
+# Только если Krea включил ярлык «Krea студия» (krea-engine.ps1 -Owner studio). Включила тумблером в пульте —
+# окно её не выключает, решает тумблер. Ждём, пока доделается очередь (в т.ч. заказы из ящика) и быстрая копия fp8.
+OWNER = os.path.join(DATA, "owner.txt")
+_STARTED = time.time()
+CLOSE_GRACE = 12   # с: перезагрузка окна (F5, обновление) переподключается за 1–2 с
+
+
+def _owner():
+    try:
+        if os.path.getmtime(OWNER) < _STARTED - 600:   # записан для прошлого запуска
+            return ""
+        with open(OWNER, encoding="utf-8-sig") as f:
+            return f.read().strip()
+    except Exception:
+        return ""
+
+
+def _studio_windows():
+    try:
+        return sum(1 for sid in list(PromptServer.instance.sockets) if str(sid).startswith("krea-studio-"))
+    except Exception:
+        return 1
+
+
+def _queue_busy():
+    try:
+        return PromptServer.instance.prompt_queue.get_tasks_remaining() > 0
+    except Exception:
+        return True
+
+
+def _closer():
+    seen, gone_since = False, None
+    while True:
+        time.sleep(3)
+        try:
+            if _owner() != "studio" or not os.path.isfile(ENGINE):
+                seen, gone_since = False, None
+                continue
+            if _studio_windows() > 0:
+                seen, gone_since = True, None
+                continue
+            if not seen:
+                continue
+            busy = _queue_busy() or (_fp8_proc["p"] is not None and _fp8_proc["p"].poll() is None)
+            if busy:
+                gone_since = None
+                continue
+            gone_since = gone_since or time.time()
+            if time.time() - gone_since >= CLOSE_GRACE:
+                print("[krea-studio] окно закрыто — выключаю Krea")
+                flags = 0x00000200 | NOWIN
+                try:
+                    subprocess.Popen(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden",
+                                      "-File", ENGINE, "-Stop", "-Quiet"], creationflags=flags | 0x01000000, close_fds=True)
+                except OSError:
+                    subprocess.Popen(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden",
+                                      "-File", ENGINE, "-Stop", "-Quiet"], creationflags=flags, close_fds=True)
+                return
+        except Exception as e:
+            print("[krea-studio] сторож окна:", e)
+
+
+if os.name == "nt":
+    import threading
+    threading.Thread(target=_closer, name="krea-studio-closer", daemon=True).start()
 
 
 NODE_CLASS_MAPPINGS = {}
