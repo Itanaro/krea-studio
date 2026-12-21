@@ -763,11 +763,22 @@ async def _restart(request):
     """Перезапуск движка (нужен после обновления кода узла): отдельный PowerShell выключает и снова включает Krea."""
     if not os.path.isfile(ENGINE):
         return web.json_response({"ok": False, "error": "не нашла krea-engine.ps1"}, status=500)
+    rlog = os.path.join(HOME, "krea-restart.log")
     cmd = (f"Start-Sleep -Seconds 1; & '{ENGINE}' -Stop -Quiet; Start-Sleep -Seconds 2; & '{ENGINE}' -Quiet")
-    flags = 0x00000008 | 0x00000200 | NOWIN   # DETACHED_PROCESS | NEW_PROCESS_GROUP | NO_WINDOW
-    subprocess.Popen(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-Command", cmd],
-                     creationflags=flags, close_fds=True)
-    return web.json_response({"ok": True})
+    args = ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-Command", cmd]
+    # перезапуск должен пережить выключение самой ComfyUI: отдельная группа процессов и выход из «задания» Windows
+    # (иначе Windows гасит его вместе с ComfyUI — так было в 1.2/1.3.1: файлы обновлялись, а движок не перезапускался)
+    base = 0x00000200 | NOWIN   # NEW_PROCESS_GROUP | CREATE_NO_WINDOW
+    err = ""
+    for flags in (base | 0x01000000, base):   # + CREATE_BREAKAWAY_FROM_JOB, если разрешено
+        try:
+            with open(rlog, "a", encoding="utf-8") as lf:
+                lf.write(time.strftime("%d.%m %H:%M:%S  перезапуск после обновления\n"))
+                subprocess.Popen(args, creationflags=flags, close_fds=True, stdin=subprocess.DEVNULL, stdout=lf, stderr=lf)
+            return web.json_response({"ok": True})
+        except OSError as e:
+            err = str(e)
+    return web.json_response({"ok": False, "error": "не смогла перезапустить: " + err}, status=500)
 
 
 NODE_CLASS_MAPPINGS = {}
