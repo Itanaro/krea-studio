@@ -400,6 +400,23 @@ def _nvml():
         return None
 
 
+def _krea_vram_mb():
+    """Сколько видеопамяти держит сама Krea (этот процесс ComfyUI): модели в динамической памяти + запас PyTorch."""
+    try:
+        import torch
+        if not torch.cuda.is_available():
+            return None
+        b = torch.cuda.memory_reserved()
+        try:
+            import comfy_aimdo.control as aimdo
+            b += int(aimdo.get_total_vram_usage() or 0)
+        except Exception:
+            pass
+        return round(b / 1048576)
+    except Exception:
+        return None
+
+
 @routes.get("/krea/api/gpu")
 async def _gpu(request):
     if time.time() - _gpu_cache["t"] < 0.8 and _gpu_cache["v"]:
@@ -424,6 +441,9 @@ async def _gpu(request):
         except Exception as e:
             return {"error": str(e)}
     v = await asyncio.get_running_loop().run_in_executor(None, ask)
+    k = _krea_vram_mb()
+    if k is not None and v.get("total") and k <= v["total"]:
+        v = dict(v, krea=k)
     _gpu_cache.update(t=time.time(), v=v)
     return web.json_response(v)
 

@@ -60,6 +60,13 @@ async function pollGpu() {
       const pct = Math.round(100 * g.used / g.total);
       $('vram').textContent = `${(g.used / 1024).toFixed(1)} / ${(g.total / 1024).toFixed(0)} ГБ`;
       $('vramBar').style.width = pct + '%';
+      const k = g.krea != null ? Math.min(g.krea, g.used) : null;
+      $('vramKrea').style.width = k != null ? Math.round(100 * k / g.total) + '%' : '0%';
+      $('gpu').title = k != null
+        ? `Видеопамять: занято ${(g.used / 1024).toFixed(1)} из ${(g.total / 1024).toFixed(0)} ГБ.\n` +
+          `Розовое — сама Krea: ${(k / 1024).toFixed(1)} ГБ (модель, кодировщик промпта, запас). Она держит их наготове, чтобы следующий кадр шёл без загрузки.\n` +
+          `Голубое — другие программы: ${((g.used - k) / 1024).toFixed(1)} ГБ (Windows, браузер, Проявка, Стейбл, Фотошоп…).`
+        : 'Видеокарта: сколько памяти занято и насколько она сейчас загружена';
       $('vramBar').parentElement.classList.toggle('hot', pct > 90);
       $('util').textContent = Math.round(g.util) + ' %';
       $('utilBar').style.width = Math.round(g.util) + '%';
@@ -981,6 +988,12 @@ document.addEventListener('paste', e => {
 });
 
 $('stopAll').onclick = stopAll;
+$('vramFree').onclick = async e => {
+  e.stopPropagation();
+  if (running) return toast('Сейчас рисует — освобожу, когда очередь закончится. Нажми ещё раз потом.');
+  try { await api('/free', { unload_models: true, free_memory: true }); toast('Krea выгрузила модели из видеокарты. Следующий кадр начнётся на несколько секунд дольше.', 6000); jlog('видеопамять освобождена'); }
+  catch (er) { toast('Не вышло: ' + er.message); }
+};
 $('clearAll').onclick = clearAll;
 $('promptClear').onclick = () => { if (!$('prompt').value) return; setPrompt(''); toast('Стёрла. Вернуть — Ctrl+Z'); };
 $('libBtn').onclick = e => { e.stopPropagation(); toggleLib(); };
