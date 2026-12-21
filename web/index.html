@@ -30,6 +30,7 @@
     <div class="gx"><span id="gpuName">—</span><span id="gpuTemp"></span></div>
   </div>
   <button class="btn" id="updBtn" hidden title="Вышла новая версия студии">⬆ Обновить</button>
+  <button class="btn ghost" id="logBtn" title="Что сейчас делает Krea, ошибки">📜 Журнал</button>
   <button class="btn ghost" id="openRoot" title="Папка со всеми картинками студии">📁 Папка</button>
 </header>
 
@@ -184,6 +185,12 @@
     <div class="h" id="offTitle">Krea выключена</div>
     <p id="offText">Запусти ярлык «Krea студия» (или тумблер «Krea» в пульте) — окно само оживёт.</p>
   </div>
+</div>
+
+<div class="logPanel" id="logPanel" hidden>
+  <div class="logHead"><b>Журнал Krea</b><span class="k">что делает движок · обновляется сам</span>
+    <span class="hbtns"><button class="mini" id="logCopy" title="Скопировать весь журнал">Копировать</button><button class="mini" id="logClose">×</button></span></div>
+  <div class="logBody" id="logBody"></div>
 </div>
 
 <div class="toast" id="toast" hidden></div>

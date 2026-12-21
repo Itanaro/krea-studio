@@ -327,20 +327,32 @@ async function submit(body) {
 function cmpLabel(c, i) { const w = c.weights[i % c.weights.length]; return short(c.lora).split(/[-_]/)[0].slice(0, 18) + ' ' + w; }
 
 /* ---------------------------------------------------------------- описать картинку */
+function describeOnce(imageName, sample) {
+  return api('/krea/api/queue', { kind: 'describe', client_id: CID, image: imageName, sample: !!sample }).then(r => new Promise((resolve, reject) => {
+    jobs.set(r.ids[0], { kind: 'describe', resolve, reject });
+    setTimeout(() => { if (jobs.has(r.ids[0])) { jobs.delete(r.ids[0]); reject(new Error('слишком долго — загляни в 📜 Журнал')); } }, 240000);
+  }));
+}
 async function describe(imageName, btn) {
   const old = btn && btn.textContent;
   if (btn) { btn.disabled = true; btn.textContent = 'Смотрю на картинку…'; }
   try {
-    const r = await api('/krea/api/queue', { kind: 'describe', client_id: CID, image: imageName });
-    const text = await new Promise((resolve, reject) => {
-      jobs.set(r.ids[0], { kind: 'describe', resolve, reject });
-      setTimeout(() => reject(new Error('слишком долго')), 300000);
-    });
+    jlog('описание: ' + imageName);
+    let text = '';
+    try { text = await describeOnce(imageName, false); }
+    catch (e) {
+      if (!/пуст/.test(e.message)) throw e;
+      // модель промолчала (бывает на откровенных кадрах) — ещё раз, «живее»
+      jlog('описание: модель промолчала, пробую ещё раз по-другому');
+      if (btn) btn.textContent = 'Пробую ещё раз…';
+      text = await describeOnce(imageName, true);
+    }
+    jlog('описание готово: ' + text.length + ' знаков');
     const ta = $('prompt'); ta.focus(); ta.select();
     if (!document.execCommand('insertText', false, text)) ta.value = text;
     saveSoon();
     toast('Промпт по картинке готов. Прежний — Ctrl+Z.');
-  } catch (e) { toast('Не описала: ' + e.message, 6000); }
+  } catch (e) { jlog('описание не вышло: ' + e.message, true); toast('Не описала: ' + e.message, 7000); }
   finally { if (btn) { btn.disabled = false; btn.textContent = old; } }
 }
 async function describeBlob(blob, name) {
@@ -508,7 +520,7 @@ async function pollQueue(force) {
   $('engine').textContent = busy ? `рисует… в очереди ${items.length}` : 'готова';
   $('engine').classList.toggle('busy', busy);
   for (const [id, j] of jobs) {
-    if (j.cell && !items.some(([it]) => it[1] === id) && !j.checked) { j.checked = true; checkHistory(id); }
+    if ((j.cell || j.kind === 'describe') && !items.some(([it]) => it[1] === id) && !j.checked) { j.checked = true; checkHistory(id); }
   }
 }
 async function cancel(pid, run) {
@@ -532,14 +544,18 @@ async function checkHistory(id) {
   try {
     const h = await api('/history/' + id);
     const rec = h[id]; if (!rec) { j.checked = false; return; }
-    finish(id, rec.outputs || {}, rec.status && rec.status.status_str === 'error' ? 'ошибка' : null);
+    finish(id, rec.outputs || {}, rec.status && rec.status.status_str === 'error' ? 'ошибка' : null, true);
   } catch (e) { j.checked = false; }
 }
-function finish(id, outputs, err) {
+function finish(id, outputs, err, final) {
   const j = jobs.get(id); if (!j) return;
   if (j.kind === 'describe') {
-    const t = Object.values(outputs).map(o => o.text && o.text[0]).find(Boolean);
-    if (t) j.resolve(String(t).trim()); else if (err) j.reject(new Error(err)); else return;
+    const vals = Object.values(outputs).filter(o => o && o.text);
+    const t = vals.map(o => String(o.text[0] || '').trim()).find(Boolean);
+    if (t) j.resolve(t);
+    else if (err) j.reject(new Error(err));
+    else if (vals.length || final) j.reject(new Error('модель вернула пустой текст'));
+    else return;
     jobs.delete(id); return;
   }
   const im = Object.values(outputs).flatMap(o => o.images || []).find(i => i.type === 'output');
@@ -549,6 +565,35 @@ function finish(id, outputs, err) {
   else if (err) { j.cell.className = 'cell err'; j.cell.textContent = err; }
   else return;
   jobs.delete(id);
+}
+
+/* ---------------------------------------------------------------- журнал */
+const JLOG = [];   // события самой студии
+function jlog(msg, bad) {
+  const t = new Date().toTimeString().slice(0, 8);
+  JLOG.push({ t: Date.now(), line: t + '  студия: ' + msg, bad: !!bad });
+  if (JLOG.length > 200) JLOG.shift();
+  if (bad && $('logPanel').hidden) $('logBtn').classList.add('alert');
+  if (!$('logPanel').hidden) renderLog();
+}
+let LOGSRV = [], logTimer = null;
+async function pullLog() {
+  try { LOGSRV = (await api('/krea/api/log')).lines || []; } catch (e) { /* */ }
+  renderLog();
+}
+function renderLog() {
+  const box = $('logBody');
+  const atEnd = box.scrollTop + box.clientHeight >= box.scrollHeight - 30;
+  const all = LOGSRV.map(x => ({ t: x.t * 1000, line: x.line, bad: x.bad })).concat(JLOG).sort((a, b) => a.t - b.t).slice(-300);
+  box.textContent = '';
+  for (const x of all) { const d = el('div', x.bad ? 'bad' : '', x.line); box.appendChild(d); }
+  if (atEnd) box.scrollTop = box.scrollHeight;
+}
+function toggleLog(open) {
+  const p = $('logPanel'); p.hidden = open === undefined ? !p.hidden : !open;
+  $('logBtn').classList.remove('alert');
+  clearInterval(logTimer);
+  if (!p.hidden) { pullLog(); logTimer = setInterval(() => { if (!document.hidden) pullLog(); }, 2000); setTimeout(() => { $('logBody').scrollTop = 1e9; }, 50); }
 }
 
 /* ---------------------------------------------------------------- живые события */
@@ -569,6 +614,7 @@ function connectWs() {
     } else if (m.type === 'executed' && d.prompt_id) {
       finish(d.prompt_id, { [d.node]: d.output || {} });
     } else if (m.type === 'execution_error') {
+      jlog('ошибка: ' + (d.node_type || '') + ' — ' + (d.exception_message || ''), true);
       finish(d.prompt_id, {}, (d.exception_message || 'ошибка').slice(0, 160));
       toast('Ошибка: ' + (d.exception_message || '').slice(0, 200), 8000);
     } else if (m.type === 'execution_interrupted') {
@@ -749,6 +795,9 @@ document.addEventListener('paste', e => {
 $('stopAll').onclick = stopAll;
 $('updBtn').onclick = doUpdate;
 $('thumb').oninput = () => { S.thumb = +$('thumb').value; document.documentElement.style.setProperty('--thumb', S.thumb + 'px'); saveSoon(); };
+$('logBtn').onclick = () => toggleLog();
+$('logClose').onclick = () => toggleLog(false);
+$('logCopy').onclick = async () => { try { await navigator.clipboard.writeText($('logBody').innerText); toast('Журнал скопирован — можно вставить Claude'); } catch (e) { toast(e.message); } };
 $('openRoot').onclick = () => api('/krea/api/open', { folder: 'root' }).catch(e => toast(e.message));
 $('moreHist').onclick = showMoreHist;
 

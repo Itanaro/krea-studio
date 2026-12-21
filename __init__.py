@@ -188,14 +188,19 @@ def draw_graph(o, seed, prefix):
     return g
 
 
-def describe_graph(image_name, ask=None):
+# второй заход, если модель промолчала: с выборкой (как «живой» ответ), другой сид каждый раз
+SAMPLE = {"sampling_mode": "on", "sampling_mode.temperature": 0.7, "sampling_mode.top_k": 64, "sampling_mode.top_p": 0.95,
+          "sampling_mode.min_p": 0.05, "sampling_mode.repetition_penalty": 1.05}
+
+
+def describe_graph(image_name, ask=None, sample=False):
     """Описать картинку текстовым кодировщиком самой Креи (Qwen3-VL 4B) — он и так в памяти."""
     return {
         "1": {"class_type": "CLIPLoader", "inputs": {"clip_name": TE, "type": "krea2", "device": "default"}},
         "2": {"class_type": "LoadImage", "inputs": {"image": image_name}},
         "3": {"class_type": "ImageScaleToTotalPixels", "inputs": {"image": ["2", 0], "upscale_method": "area", "megapixels": 0.6, "resolution_steps": 1}},
-        "4": {"class_type": "TextGenerate", "inputs": {"clip": ["1", 0], "prompt": ask or DESCRIBE_ASK, "image": ["3", 0],
-                                                         "max_length": 320, "sampling_mode": "off"}},
+        "4": {"class_type": "TextGenerate", "inputs": dict({"clip": ["1", 0], "prompt": ask or DESCRIBE_ASK, "image": ["3", 0],
+                                                         "max_length": 320, "sampling_mode": "off"}, **(SAMPLE if sample else {}))},
         "5": {"class_type": "PreviewAny", "inputs": {"source": ["4", 0]}},
     }
 
@@ -462,7 +467,10 @@ async def _queue(request):
         img = o.get("image") or ""
         if not img:
             raise web.HTTPBadRequest(text='{"error":"нет картинки"}', content_type="application/json")
-        pid = await _post_prompt(describe_graph(img, o.get("ask")), {"client_id": cid, "tag": {"kind": "describe"}})
+        g = describe_graph(img, o.get("ask"), bool(o.get("sample")))
+        if o.get("sample"):
+            g["4"]["inputs"]["sampling_mode.seed"] = random.randint(1, 2**31 - 1)
+        pid = await _post_prompt(g, {"client_id": cid, "tag": {"kind": "describe"}})
         return web.json_response({"ids": [pid]})
 
     prompt = (o.get("prompt") or "").strip()
@@ -612,6 +620,41 @@ async def _sheet(request):
     res = await asyncio.get_running_loop().run_in_executor(None, build)
     subprocess.Popen(["explorer", "/select,", res["path"]])
     return web.json_response(res)
+
+
+_ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+
+
+@routes.get("/krea/api/log")
+async def _log(request):
+    """Хвост журнала ComfyUI (то, что пишется в comfy.log.err), без цветовых кодов; прогресс-бары — последним состоянием."""
+    try:
+        import app.logger as al
+        entries = list(al.get_logs() or [])
+    except Exception as e:
+        return web.json_response({"lines": [{"t": time.time(), "line": "журнал недоступен: " + str(e), "bad": True}]})
+    lines, buf, t0 = [], "", None
+    for e in entries:
+        m = str(e.get("m", ""))
+        try:
+            t = datetime.datetime.fromisoformat(e.get("t")).timestamp()
+        except Exception:
+            t = time.time()
+        buf += m
+        while "\n" in buf:
+            ln, buf = buf.split("\n", 1)
+            segs = [x for x in ln.split("\r") if x.strip()]
+            ln = _ANSI.sub("", segs[-1] if segs else "").strip()
+            if ln:
+                low = ln.lower()
+                lines.append({"t": t, "line": datetime.datetime.fromtimestamp(t).strftime("%H:%M:%S") + "  " + ln[:600],
+                              "bad": ("error" in low or "traceback" in low or "exception" in low or "out of memory" in low)})
+    if buf.strip():
+        segs = [x for x in buf.split("\r") if x.strip()]
+        ln = _ANSI.sub("", segs[-1] if segs else "").strip()
+        if ln:
+            lines.append({"t": time.time(), "line": datetime.datetime.now().strftime("%H:%M:%S") + "  " + ln[:600], "bad": False})
+    return web.json_response({"lines": lines[-250:]})
 
 
 THUMB_W = 640

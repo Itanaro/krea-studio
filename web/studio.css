@@ -214,3 +214,13 @@ input[type=range] { accent-color: var(--brand); padding: 0; background: transpar
 
 .toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: rgba(42,37,47,.96); border: 1px solid var(--line-2);
          border-radius: 12px; padding: 9px 16px; z-index: 40; max-width: 70vw; }
+
+/* журнал */
+.logPanel { position: fixed; left: 16px; right: 16px; bottom: 16px; height: 38vh; z-index: 40; display: flex; flex-direction: column;
+  background: rgba(18,16,20,.97); border: 1px solid var(--line-2, rgba(255,255,255,.12)); border-radius: 14px; box-shadow: 0 18px 50px rgba(0,0,0,.5); }
+.logPanel[hidden] { display: none; }
+.logHead { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid rgba(255,255,255,.08); }
+.logHead .hbtns { margin-left: auto; display: flex; gap: 6px; }
+.logBody { flex: 1; overflow: auto; padding: 8px 14px; font: 12px/1.45 Consolas, "Cascadia Mono", monospace; color: #cfc8d6; white-space: pre-wrap; word-break: break-word; }
+.logBody .bad { color: #ff8c9a; }
+#logBtn.alert { color: #ff8c9a; border-color: rgba(255,125,140,.6); }
