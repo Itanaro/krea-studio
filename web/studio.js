@@ -196,11 +196,25 @@ function applyPreset(id) {
 }
 function ask(title, value) {
   return new Promise(res => {
-    $('dlgTitle').textContent = title; $('dlgInput').value = value || ''; $('dlg').hidden = false; $('dlgInput').focus(); $('dlgInput').select();
+    $('dlgTitle').textContent = title; $('dlgText').hidden = true; $('dlgInput').hidden = false;
+    $('dlgYes').textContent = 'Сохранить'; $('dlgYes').classList.remove('red');
+    $('dlgInput').value = value || ''; $('dlg').hidden = false; $('dlgInput').focus(); $('dlgInput').select();
     const done = v => { $('dlg').hidden = true; $('dlgYes').onclick = $('dlgNo').onclick = $('dlgInput').onkeydown = null; res(v); };
     $('dlgYes').onclick = () => done($('dlgInput').value.trim());
     $('dlgNo').onclick = () => done(null);
     $('dlgInput').onkeydown = e => { if (e.key === 'Enter') done($('dlgInput').value.trim()); if (e.key === 'Escape') done(null); };
+  });
+}
+function confirmBox(title, text, yes, red) {
+  return new Promise(res => {
+    $('dlgTitle').textContent = title; $('dlgText').textContent = text || ''; $('dlgText').hidden = !text;
+    $('dlgInput').hidden = true; $('dlgYes').textContent = yes || 'Да'; $('dlgYes').classList.toggle('red', !!red);
+    $('dlg').hidden = false; $('dlgNo').focus();
+    const done = v => { $('dlg').hidden = true; document.removeEventListener('keydown', key, true); $('dlgYes').onclick = $('dlgNo').onclick = null; res(v); };
+    const key = e => { if (e.key === 'Escape') { e.stopPropagation(); done(false); } };
+    document.addEventListener('keydown', key, true);
+    $('dlgYes').onclick = () => done(true);
+    $('dlgNo').onclick = () => done(false);
   });
 }
 async function savePreset() {
@@ -382,7 +396,7 @@ function makeGroup(m, fresh) {
   for (const c of chipsFor(m)) chips.appendChild(el('span', 'chip', c));
   left.appendChild(chips);
   left.firstChild.title = 'Клик — вставить этот промпт';
-  left.firstChild.onclick = () => { $('prompt').value = m.prompt || ''; saveSoon(); toast('Промпт вставлен'); };
+  left.firstChild.onclick = () => { setPrompt(m.prompt || ''); toast('Промпт вставлен (прежний — Ctrl+Z)'); };
   const btns = el('div', 'gbtns');
   const reuse = el('button', 'mini', 'Взять настройки');
   reuse.title = 'Промпт, модель, лоры, формат — как у этой пачки';
@@ -394,6 +408,15 @@ function makeGroup(m, fresh) {
     format: m.format || S.format, quality: m.quality || S.quality, count: Math.max(1, g.querySelectorAll('.cell').length) , compare: undefined }));
   if (!m.compare) btns.append(again);
   btns.append(reuse);
+  const del = el('button', 'mini danger', '🗑');
+  del.title = 'Убрать всю эту пачку в Корзину Windows';
+  del.onclick = async () => {
+    const cells = [...g.querySelectorAll('.cell')].filter(c => c._im);
+    if (!cells.length) return;
+    if (!await confirmBox('Убрать пачку в Корзину?', `Картинок: ${cells.length}. Вернуть можно из Корзины Windows.`, 'В корзину', true)) return;
+    trashCells(cells);
+  };
+  btns.append(del);
   head.append(left, btns);
   g.appendChild(head);
   g.appendChild(el('div', 'grid'));
@@ -427,6 +450,7 @@ function fillCell(c, im, meta) {
   mk('⧉', 'Копировать (потом Ctrl+V в Проявку)', () => copyCell(c));
   mk('◎', 'Взять рефом на позу', () => asRef(c));
   mk('📁', 'Показать в папке', () => api('/krea/api/open', { subfolder: im.subfolder, filename: im.filename }).catch(e => toast(e.message)));
+  mk('🗑', 'В Корзину Windows', () => trashCells([c]));
   c.appendChild(acts);
   c.onclick = () => openViewer(c);
   $('emptyState').hidden = true;
@@ -457,6 +481,105 @@ function takeSettings(m) {
   S.preset = '';
   fillModels(); renderLoras(); fillPresets(); renderRef(); saveSoon();
   toast('Настройки взяты' + (m.seed ? ' (сид ' + m.seed + ' — впиши, если нужен тот же)' : ''));
+}
+
+/* --- в корзину --- */
+function dropCellFromDom(c) {
+  const g = c.closest('.group'); c.remove();
+  if (g && !g.querySelector('.cell')) g.remove();
+}
+async function trashCells(cells) {
+  const items = cells.map(c => ({ subfolder: c._im.subfolder, filename: c._im.filename }));
+  try {
+    const r = await api('/krea/api/trash', { items });
+    cells.forEach(dropCellFromDom);
+    forgetHist(items);
+    $('emptyState').hidden = !!document.querySelector('.group');
+    toast(r.removed === items.length ? (items.length === 1 ? 'Убрала в Корзину' : `Убрала в Корзину: ${items.length}`)
+                                     : `Убрала ${r.removed} из ${items.length} — остальные не дались (открыты где-то?)`, 5000);
+    jlog('в корзину: ' + r.removed + ' из ' + items.length);
+  } catch (e) { toast('Не убрала: ' + e.message, 6000); }
+}
+function forgetHist(items) {
+  const k = new Set(items.map(i => i.subfolder + '/' + i.filename));
+  HIST = HIST.map(g => g.filter(it => !k.has(it.subfolder + '/' + it.filename))).filter(g => g.length);
+}
+async function clearAll() {
+  const n = HIST.reduce((a, g) => a + g.length, 0), more = n >= 400 ? ' и больше' : '';
+  if (!n && !document.querySelector('.cell img')) return toast('Очищать нечего — картинок нет');
+  const ok = await confirmBox('Очистить все картинки?',
+    `Все картинки студии (${n || 'все'}${more}) и листы сравнения уйдут в Корзину Windows — оттуда их можно вернуть.\nТо, что сейчас рисуется, останется.`,
+    'Очистить всё', true);
+  if (!ok) return;
+  try {
+    const r = await api('/krea/api/trash', { all: true });
+    for (const g of [...document.querySelectorAll('.group')]) {
+      for (const c of [...g.querySelectorAll('.cell')]) if (c._im || c.classList.contains('err')) c.remove();
+      if (!g.querySelector('.cell')) g.remove();
+    }
+    HIST = []; histShown = 0; $('moreHist').hidden = true;
+    $('emptyState').hidden = !!document.querySelector('.group');
+    toast(`Готово: в Корзине ${r.removed} шт.` + (r.removed < r.asked ? ` (${r.asked - r.removed} не дались — открыты где-то?)` : ''), 5000);
+    jlog('очистка: ' + r.removed + ' из ' + r.asked);
+  } catch (e) { toast('Не очистила: ' + e.message, 6000); }
+}
+
+/* --- промпт: стереть, библиотека --- */
+function setPrompt(text) {
+  const ta = $('prompt'); ta.focus(); ta.select();
+  // через insertText — чтобы Ctrl+Z возвращал прежний
+  if (!document.execCommand(text ? 'insertText' : 'delete', false, text)) ta.value = text;
+  if (ta.value !== text) ta.value = text;
+  saveSoon();
+}
+let LIB = [];
+async function loadLib() { try { LIB = await api('/krea/api/prompts') || []; } catch (e) { LIB = []; } }
+function saveLib() { return api('/krea/api/prompts', LIB).catch(e => toast('Библиотека не сохранилась: ' + e.message)); }
+function renderLib() {
+  const q = $('libSearch').value.trim().toLowerCase();
+  const box = $('libList'); box.innerHTML = '';
+  const list = LIB.filter(x => !q || (x.name + ' ' + x.text).toLowerCase().includes(q));
+  for (const it of list) {
+    const d = el('div', 'li'); d.title = 'Клик — вставить в поле промпта (прежний — Ctrl+Z)';
+    d.appendChild(el('b', null, it.name || it.text.slice(0, 50)));
+    const ops = el('div', 'ops');
+    const ren = el('button', 'mini', '✎'); ren.title = 'Переименовать';
+    ren.onclick = async e => { e.stopPropagation(); const n = await ask('Название промпта', it.name); if (n) { it.name = n; await saveLib(); renderLib(); } };
+    const upd = el('button', 'mini', '⟳'); upd.title = 'Заменить текст на тот, что сейчас в поле';
+    upd.onclick = async e => {
+      e.stopPropagation(); const t = $('prompt').value.trim(); if (!t) return toast('Поле промпта пустое');
+      if (!await confirmBox('Обновить «' + (it.name || '') + '»?', 'Текст в библиотеке заменится на тот, что сейчас в поле промпта.', 'Обновить')) return;
+      it.text = t; await saveLib(); renderLib(); toast('Обновила');
+    };
+    const del = el('button', 'mini danger', '×'); del.title = 'Удалить из библиотеки';
+    del.onclick = async e => {
+      e.stopPropagation();
+      if (!await confirmBox('Удалить «' + (it.name || '') + '»?', 'Только из библиотеки — картинки не трогаю.', 'Удалить', true)) return;
+      LIB = LIB.filter(x => x !== it); await saveLib(); renderLib();
+    };
+    ops.append(ren, upd, del); d.appendChild(ops);
+    d.appendChild(el('div', 'tx', it.text));
+    d.onclick = () => { setPrompt(it.text); toggleLib(false); toast('Вставила «' + (it.name || 'промпт') + '» (прежний — Ctrl+Z)'); };
+    box.appendChild(d);
+  }
+  $('libEmpty').hidden = list.length > 0;
+  $('libEmpty').textContent = LIB.length ? 'Ничего не нашлось.' : 'Пока пусто. Напиши промпт и нажми «＋ Сохранить текущий».';
+}
+async function toggleLib(on) {
+  on = on == null ? $('libPanel').hidden : on;
+  $('libPanel').hidden = !on;
+  if (on) { await loadLib(); renderLib(); $('libSearch').focus(); }
+}
+async function libSaveCurrent() {
+  const t = $('prompt').value.trim();
+  if (!t) return toast('Поле промпта пустое — сохранять нечего');
+  await loadLib();
+  const same = LIB.find(x => x.text.trim() === t);
+  if (same) return toast('Такой уже есть: «' + same.name + '»');
+  const name = await ask('Название промпта', t.split(/\s+/).slice(0, 6).join(' ').replace(/[.,;:]+$/, ''));
+  if (!name) return;
+  LIB.unshift({ id: Date.now().toString(36), name, text: t, t: Math.floor(Date.now() / 1000) });
+  await saveLib(); renderLib(); toast('Сохранила в библиотеку: ' + name);
 }
 
 /* --- история с диска --- */
@@ -798,6 +921,15 @@ document.addEventListener('paste', e => {
 });
 
 $('stopAll').onclick = stopAll;
+$('clearAll').onclick = clearAll;
+$('promptClear').onclick = () => { if (!$('prompt').value) return; setPrompt(''); toast('Стёрла. Вернуть — Ctrl+Z'); };
+$('libBtn').onclick = e => { e.stopPropagation(); toggleLib(); };
+$('libSave').onclick = libSaveCurrent;
+$('libSearch').oninput = renderLib;
+$('libPanel').addEventListener('click', e => e.stopPropagation());
+$('dlg').addEventListener('click', e => e.stopPropagation());
+document.addEventListener('click', e => { if (!$('libPanel').hidden && $('dlg').hidden) toggleLib(false); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('libPanel').hidden && $('dlg').hidden) toggleLib(false); });
 $('updBtn').onclick = doUpdate;
 $('thumb').oninput = () => { S.thumb = +$('thumb').value; document.documentElement.style.setProperty('--thumb', S.thumb + 'px'); saveSoon(); };
 $('logBtn').onclick = () => toggleLog();
@@ -814,6 +946,15 @@ $('vFolder').onclick = () => { const c = vCells[vIdx]; api('/krea/api/open', { s
 $('vSeed').onclick = () => { const m = vCells[vIdx]._meta || {}; if (!m.seed) return toast('У этой картинки сид не записан'); setSeed(m.seed); toast('Сид зафиксирован: ' + m.seed); };
 $('vTake').onclick = () => { takeSettings(vCells[vIdx]._meta || {}); $('viewer').hidden = true; };
 $('vAsRef').onclick = async () => { await asRef(vCells[vIdx]); $('viewer').hidden = true; };
+async function vDelete() {
+  const c = vCells[vIdx]; if (!c) return;
+  await trashCells([c]);
+  if (c.isConnected) return;   // не удалилась
+  vCells.splice(vIdx, 1);
+  if (!vCells.length) { $('viewer').hidden = true; return; }
+  vIdx = Math.min(vIdx, vCells.length - 1); showV();
+}
+$('vDel').onclick = vDelete;
 $('vMore').onclick = () => {
   const m = vCells[vIdx]._meta || {};
   const b = orderBody({ prompt: m.prompt || $('prompt').value, model: m.model || S.model, loras: m.loras || S.loras.filter(l => l.on),
@@ -827,6 +968,7 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Escape') $('viewer').hidden = true;
   if (e.key === 'ArrowLeft') vStep(-1);
   if (e.key === 'ArrowRight') vStep(1);
+  if (e.key === 'Delete' && $('dlg').hidden) { e.preventDefault(); vDelete(); }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c') { e.preventDefault(); vCopy(); }
 });
 $('viewer').addEventListener('click', e => { if (e.target.id === 'viewer') $('viewer').hidden = true; });
