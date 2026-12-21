@@ -327,9 +327,10 @@ async function submit(body) {
 function cmpLabel(c, i) { const w = c.weights[i % c.weights.length]; return short(c.lora).split(/[-_]/)[0].slice(0, 18) + ' ' + w; }
 
 /* ---------------------------------------------------------------- описать картинку */
-function describeOnce(imageName, sample) {
-  return api('/krea/api/queue', { kind: 'describe', client_id: CID, image: imageName, sample: !!sample }).then(r => new Promise((resolve, reject) => {
-    jobs.set(r.ids[0], { kind: 'describe', resolve, reject });
+function describeOnce(imageName, attempt) {
+  return api('/krea/api/queue', { kind: 'describe', client_id: CID, image: imageName, attempt: attempt || 0 }).then(r => new Promise((resolve, reject) => {
+    const pre = r.prefix || '';
+    jobs.set(r.ids[0], { kind: 'describe', resolve: t => resolve(pre ? (pre + (/^[\s,.;:]/.test(t) ? '' : ' ') + t).trim() : t), reject });
     setTimeout(() => { if (jobs.has(r.ids[0])) { jobs.delete(r.ids[0]); reject(new Error('слишком долго — загляни в 📜 Журнал')); } }, 240000);
   }));
 }
@@ -339,13 +340,17 @@ async function describe(imageName, btn) {
   try {
     jlog('описание: ' + imageName);
     let text = '';
-    try { text = await describeOnce(imageName, false); }
-    catch (e) {
-      if (!/пуст/.test(e.message)) throw e;
-      // модель промолчала (бывает на откровенных кадрах) — ещё раз, «живее»
-      jlog('описание: модель промолчала, пробую ещё раз по-другому');
-      if (btn) btn.textContent = 'Пробую ещё раз…';
-      text = await describeOnce(imageName, true);
+    // 0 — обычная просьба; 1, 2 — запасные: нейтральная просьба, начало ответа вписано за модель, другой масштаб
+    for (let a = 0; a <= 2; a++) {
+      try { text = await describeOnce(imageName, a); break; }
+      catch (e) {
+        if (!/пуст/.test(e.message) || a === 2) {
+          if (/пуст/.test(e.message)) throw new Error('модель трижды промолчала на этой картинке — напиши промпт сама или опиши её в облаке');
+          throw e;
+        }
+        jlog('описание: модель промолчала (попытка ' + (a + 1) + '), пробую по-другому');
+        if (btn) btn.textContent = 'Пробую по-другому (' + (a + 2) + '/3)…';
+      }
     }
     jlog('описание готово: ' + text.length + ' знаков');
     const ta = $('prompt'); ta.focus(); ta.select();
