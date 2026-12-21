@@ -316,7 +316,7 @@ async function submit(body) {
     const g = makeGroup(meta, true);
     r.ids.forEach((id, i) => {
       const cell = waitCell(g, r.w, r.h, body.compare ? cmpLabel(body.compare, i) : '');
-      jobs.set(id, { kind: 'draw', cell, meta: Object.assign({}, meta, { label: cell.dataset.label }) });
+      jobs.set(id, { kind: 'draw', cell, meta: Object.assign({}, meta, { label: cell.dataset.label, seed: (r.seeds || [])[i] }) });
     });
     if (body.compare) g.querySelector('.grid').classList.add('cmpRow'), g.querySelector('.grid').style.setProperty('--cols', body.compare.weights.length), addSheetBtn(g);
     $('results').prepend(g);
@@ -454,6 +454,7 @@ async function loadGallery() {
       groups.get(key).push(it);
     }
     HIST = [...groups.values()];
+    if (!lastSeed && list[0] && list[0].meta && list[0].meta.seed) lastSeed = list[0].meta.seed;
     histShown = 0; showMoreHist();
   } catch (e) { /* истории может не быть */ }
 }
@@ -543,6 +544,7 @@ function finish(id, outputs, err) {
   }
   const im = Object.values(outputs).flatMap(o => o.images || []).find(i => i.type === 'output');
   if (im && j.t0) { rememberSpeed(j.meta, (Date.now() - j.t0) / 1000); sizeHint(); }
+  if (im && j.meta && j.meta.seed) lastSeed = j.meta.seed;
   if (im) fillCell(j.cell, im, j.meta);
   else if (err) { j.cell.className = 'cell err'; j.cell.textContent = err; }
   else return;
@@ -628,7 +630,7 @@ async function init() {
   $('prompt').value = S.prompt || '';
   fillModels(); renderLoras(); fillPresets(); renderRef();
   segSet('format', S.format); segSet('quality', S.quality); segSet('mode', S.mode); segSet('cmpSeeds', S.cmp.seeds);
-  $('count').textContent = S.count; $('seed').value = S.seed; $('steps').value = S.steps; $('cfg').value = S.cfg; $('negative').value = S.negative;
+  $('count').textContent = S.count; $('seed').value = S.seed; seedUi(); $('steps').value = S.steps; $('cfg').value = S.cfg; $('negative').value = S.negative;
   $('cmpWeights').value = S.cmp.weights; loraOptions($('cmpLora'), S.cmp.lora);
   modeUi();
   $('thumb').value = S.thumb || 210; document.documentElement.style.setProperty('--thumb', (S.thumb || 210) + 'px');
@@ -705,8 +707,20 @@ $('cmpLora').onchange = () => { S.cmp.lora = $('cmpLora').value; saveSoon(); };
 $('cmpWeights').oninput = () => { S.cmp.weights = $('cmpWeights').value; sizeHint(); saveSoon(); };
 $('cntMinus').onclick = () => { S.count = Math.max(1, S.count - 1); $('count').textContent = S.count; sizeHint(); saveSoon(); };
 $('cntPlus').onclick = () => { S.count = Math.min(8, S.count + 1); $('count').textContent = S.count; sizeHint(); saveSoon(); };
-$('seed').oninput = () => { S.seed = $('seed').value.replace(/\D/g, ''); $('seed').value = S.seed; saveSoon(); };
-$('seedRnd').onclick = () => { S.seed = ''; $('seed').value = ''; saveSoon(); };
+$('seed').oninput = () => { S.seed = $('seed').value.replace(/\D/g, ''); $('seed').value = S.seed; seedUi(); saveSoon(); };
+let lastSeed = null;   // сид последней готовой картинки
+function seedUi() {
+  const on = S.seed !== '';
+  $('seedLock').textContent = on ? '🔒' : '🔓';
+  $('seedLock').title = on ? 'Сид зафиксирован — нажми, чтобы снова был случайный' : 'Зафиксировать сид (возьму сид последней картинки)';
+  $('seedBox').classList.toggle('locked', on);
+}
+function setSeed(v) { S.seed = v == null ? '' : String(v).replace(/\D/g, ''); $('seed').value = S.seed; seedUi(); saveSoon(); }
+$('seedLock').onclick = () => {
+  if (S.seed !== '') { setSeed(''); toast('Сид снова случайный'); return; }
+  const v = lastSeed || Math.floor(Math.random() * 2147483646) + 1;
+  setSeed(v); toast('Сид зафиксирован: ' + v + (lastSeed ? ' (как у последней картинки)' : ''));
+};
 $('steps').oninput = () => { S.steps = $('steps').value.replace(/\D/g, ''); saveSoon(); };
 $('cfg').oninput = () => { S.cfg = $('cfg').value.replace(',', '.'); saveSoon(); };
 $('negative').oninput = () => { S.negative = $('negative').value; saveSoon(); };
@@ -743,6 +757,7 @@ $('vPrev').onclick = () => vStep(-1);
 $('vNext').onclick = () => vStep(1);
 $('vCopy').onclick = vCopy;
 $('vFolder').onclick = () => { const c = vCells[vIdx]; api('/krea/api/open', { subfolder: c._im.subfolder, filename: c._im.filename }).catch(e => toast(e.message)); };
+$('vSeed').onclick = () => { const m = vCells[vIdx]._meta || {}; if (!m.seed) return toast('У этой картинки сид не записан'); setSeed(m.seed); toast('Сид зафиксирован: ' + m.seed); };
 $('vTake').onclick = () => { takeSettings(vCells[vIdx]._meta || {}); $('viewer').hidden = true; };
 $('vAsRef').onclick = async () => { await asRef(vCells[vIdx]); $('viewer').hidden = true; };
 $('vMore').onclick = () => {

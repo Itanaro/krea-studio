@@ -153,6 +153,7 @@ input[type=range] { accent-color: var(--brand); padding: 0; background: transpar
 .cmp select { width: 220px; } .cmp input { width: 170px; }
 .tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; border-top: 1px solid var(--line); padding-top: 8px; margin-top: 6px; }
 .seedBox { display: inline-flex; align-items: center; gap: 4px; background: var(--card-2); border: 1px solid var(--line-2); border-radius: 10px; padding: 0 2px 0 10px; }
+.seedBox.locked { border-color: var(--brand, #ff6ab0); box-shadow: 0 0 0 1px rgba(255,106,176,.35) inset; }
 .seedBox input { border: 0; background: transparent; width: 96px; padding: 5px 4px; }
 .actions { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 10px; }
 

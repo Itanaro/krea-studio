@@ -122,8 +122,8 @@
         <div class="stepper" id="countBox" title="Сколько вариантов">
           <button id="cntMinus">−</button><output id="count">4</output><button id="cntPlus">＋</button>
         </div>
-        <div class="seedBox" title="Пусто — каждый раз новый сид">
-          <span class="k">сид</span><input id="seed" placeholder="случайный" inputmode="numeric"><button class="icon" id="seedRnd" title="Снова случайный">🎲</button>
+        <div class="seedBox" id="seedBox" title="Замочек закрыт — каждый раз тот же сид (удобно сравнивать модели и лоры). Открыт — каждый раз новый.">
+          <span class="k">сид</span><input id="seed" placeholder="случайный" inputmode="numeric"><button class="icon" id="seedLock" title="Зафиксировать сид">🔓</button>
         </div>
       </div>
 
@@ -165,6 +165,7 @@
       <button class="btn ghost" id="vFolder">Показать в папке</button>
       <button class="btn ghost" id="vAsRef">Взять рефом</button>
       <button class="btn ghost" id="vTake">Взять настройки</button>
+      <button class="btn ghost" id="vSeed" title="Рисовать дальше с этим сидом">🔒 Этот сид</button>
       <button class="btn" id="vMore">Ещё 4 таких</button>
     </div>
   </div>
