@@ -47,7 +47,7 @@ def main():
     engine = os.path.join(ROOT, "krea-engine.ps1")
     if os.path.isfile(engine):
         subprocess.Popen(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden",
-                          "-File", engine, "-Quiet"], creationflags=NOWIN, close_fds=True)
+                          "-File", engine, "-Quiet", "-Owner", "studio"], creationflags=NOWIN, close_fds=True)
         log("включаю движок")
     else:
         log("нет " + engine)
