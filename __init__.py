@@ -67,6 +67,12 @@ DEFAULT_PRESETS = [
      "model": "krea2_raw_fp8_scaled.safetensors",
      "loras": [{"name": "vn1.safetensors", "weight": 0.6, "on": True},
                {"name": "albron-v1-krea2-krea-2-base-epoch-08.safetensors", "weight": 0.7, "on": True}]},
+    # обычная Krea 2 Turbo с Hugging Face — у коллег, которым не досталась VisualNOVA
+    {"id": "turbo-albron", "name": "Krea 2 Turbo + Albron", "builtin": True,
+     "model": "krea2_turbo_fp8_scaled.safetensors",
+     "loras": [{"name": "albron-v1-krea2-krea-2-base-epoch-08.safetensors", "weight": 0.9, "on": True}]},
+    {"id": "turbo", "name": "Krea 2 Turbo чистая", "builtin": True,
+     "model": "krea2_turbo_fp8_scaled.safetensors", "loras": []},
 ]
 
 
@@ -303,7 +309,23 @@ async def _gpu(request):
 @routes.get("/krea/api/presets")
 async def _presets_get(request):
     mine = _read_json(PRESETS, [])
-    return web.json_response(DEFAULT_PRESETS + [p for p in mine if not p.get("builtin")])
+    return web.json_response(_builtin_presets() + [p for p in mine if not p.get("builtin")])
+
+
+def _builtin_presets():
+    """Встроенные пресеты — только те, чья модель есть на диске; лоры, которых нет, выкидываем
+    (у коллег может не быть VisualNOVA, Albron или RAW). Пресет «X + лора» без этой лоры не показываем —
+    он совпал бы с «X чистая». Если на диске нет ни одной нужной модели — отдаём все как есть."""
+    models, loras = set(_models()), set(_loras())
+    out = []
+    for p in DEFAULT_PRESETS:
+        if p["model"] not in models:
+            continue
+        have = [l for l in p.get("loras", []) if l["name"] in loras]
+        if p.get("loras") and len(have) < len(p["loras"]):
+            continue
+        out.append(p)
+    return out or DEFAULT_PRESETS
 
 
 @routes.post("/krea/api/presets")

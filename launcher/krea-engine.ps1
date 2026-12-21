@@ -2,7 +2,7 @@
 #   krea-engine.ps1 -Quiet          - включить скрытно (если уже работает - только открыть ящик)
 #   krea-engine.ps1 -Stop -Quiet    - выключить всё (видеокарта освобождается)
 # Без -Quiet показывает окошко с результатом. Код возврата: 0 - ок, 1 - ошибка.
-# Вызывается тумблером «Krea» в пульте. Сам по себе никогда не запускается.
+# Вызывается тумблером «Krea» в пульте (у Алисы) или ярлыком «Krea студия». Сам по себе никогда не запускается.
 param([switch]$Stop, [switch]$Quiet)
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot   # папка, где лежит этот скрипт (у Алисы D:\ComfyUI)
@@ -23,6 +23,7 @@ function Say($m, $err) {
 function Procs($what) { Get-CimInstance Win32_Process -Filter "Name like 'python%'" | Where-Object { $_.CommandLine -and $_.CommandLine -like "*$what*" } }
 function Alive { try { Invoke-RestMethod -Uri "$url/system_stats" -TimeoutSec 3 | Out-Null; $true } catch { $false } }
 function StartInbox {
+  if (-not (Test-Path $inbox)) { return }   # ящик есть только у Алисы, у коллег его нет
   if (Procs 'krea_inbox.py') { return }
   Start-Process -FilePath $pyw -ArgumentList @('-X', 'utf8', "`"$inbox`"") -WorkingDirectory $port -WindowStyle Hidden | Out-Null
   L 'открыла почтовый ящик'
