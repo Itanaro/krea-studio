@@ -7,7 +7,7 @@ const DEF = {
   loras: [{ name: 'albron-v1-krea2-krea-2-base-epoch-08.safetensors', weight: 0.9, on: true }],
   preset: 'nova-albron', ref: null, control: 'depth', strength: 1, format: '3:4', quality: '2k', count: 4,
   seed: '', steps: '', cfg: '', negative: '', mode: 'draw', prompt: '',
-  cmp: { lora: 'albron-v1-krea2-krea-2-base-epoch-08.safetensors', weights: '0, 0.3, 0.6, 0.9, 1.2', seeds: 1 },
+  cmp: { loras: ['albron-v1-krea2-krea-2-base-epoch-08.safetensors'], weights: '0, 0.3, 0.6, 0.9, 1.2', seeds: 1 },
 };
 const FMT = { '3:4': [1536, 2048], '4:3': [2048, 1536], '16:9': [2048, 1152], '9:16': [1152, 2048], '1:1': [2048, 2048], '2:3': [1376, 2048], '3:2': [2048, 1376] };
 let S = JSON.parse(JSON.stringify(DEF));
@@ -298,7 +298,7 @@ function sizeHint() {
   const ref = !!(S.ref && isTurbo(S.model));
   const measured = perFrame(S.model, S.quality, ref);
   const per = measured || (isTurbo(S.model) ? (ref ? 50 : 40) : 270) * (S.quality === '1k' ? 0.35 : 1);
-  const n = S.mode === 'compare' ? cmpWeights().length * S.cmp.seeds : S.count;
+  const n = S.mode === 'compare' ? cmpWeights().length * S.cmp.seeds * Math.max(1, S.cmp.loras.length) : S.count;
   const sec = Math.round(per * n);
   $('sizeHint').textContent = `${w}×${h}${S.format === 'ref' ? ' (' + f + ' как у рефа)' : ''} · ${n} шт. ≈ ${sec < 90 ? sec + ' с' : Math.round(sec / 60) + ' мин'}`;
 }
@@ -316,12 +316,13 @@ function orderBody(extra = {}) {
     negative: S.negative || null,
     ref: S.ref && isTurbo(S.model) ? S.ref.name : '', control: S.control, strength: +S.strength,
   };
-  if (S.mode === 'compare') b.compare = { lora: S.cmp.lora, weights: cmpWeights(), seeds: S.cmp.seeds };
+  if (S.mode === 'compare') b.compare = { loras: S.cmp.loras.filter(Boolean), weights: cmpWeights(), seeds: S.cmp.seeds };
   return Object.assign(b, extra);
 }
 async function submit(body) {
   if (!body.prompt.trim()) { toast('Напиши промпт — или опиши картинку кнопкой ✦'); $('prompt').focus(); return; }
   if (body.compare && !body.compare.weights.length) { toast('Впиши веса для сравнения, например: 0, 0.5, 1'); return; }
+  if (body.compare && !body.compare.loras.length) { toast('Выбери лору для сравнения'); return; }
   $('go').disabled = true;
   try {
     const r = await api('/krea/api/queue', body);
@@ -329,16 +330,32 @@ async function submit(body) {
                    control: body.control, strength: body.strength, compare: !!body.compare, quality: body.quality };
     const g = makeGroup(meta, true);
     r.ids.forEach((id, i) => {
-      const cell = waitCell(g, r.w, r.h, body.compare ? cmpLabel(body.compare, i) : '');
-      jobs.set(id, { kind: 'draw', cell, meta: Object.assign({}, meta, { label: cell.dataset.label, seed: (r.seeds || [])[i] }) });
+      const cell = waitCell(g, r.w, r.h, (r.labels || [])[i] || '');
+      jobs.set(id, { kind: 'draw', cell, meta: Object.assign({}, meta, { label: cell.dataset.label, seed: (r.seeds || [])[i], cols: r.cols || null }) });
     });
-    if (body.compare) g.querySelector('.grid').classList.add('cmpRow'), g.querySelector('.grid').style.setProperty('--cols', body.compare.weights.length), addSheetBtn(g);
+    if (body.compare) g.querySelector('.grid').classList.add('cmpRow'), g.querySelector('.grid').style.setProperty('--cols', r.cols || body.compare.weights.length), addSheetBtn(g);
     $('results').prepend(g);
     pollQueue();
   } catch (e) { toast('Не получилось: ' + e.message, 6000); }
   finally { $('go').disabled = false; }
 }
-function cmpLabel(c, i) { const w = c.weights[i % c.weights.length]; return short(c.lora).split(/[-_]/)[0].slice(0, 18) + ' ' + w; }
+function renderCmpLoras() {
+  const box = $('cmpLoras'); box.innerHTML = '';
+  if (!S.cmp.loras.length) S.cmp.loras = [INFO.loras[0] || ''];
+  S.cmp.loras.forEach((name, i) => {
+    const slot = el('div', 'slot'), sel = el('select');
+    loraOptions(sel, name);
+    sel.onchange = () => { S.cmp.loras[i] = sel.value; saveSoon(); };
+    slot.appendChild(sel);
+    if (S.cmp.loras.length > 1) {
+      const x = el('button', 'x', '×'); x.title = 'Убрать из сравнения';
+      x.onclick = () => { S.cmp.loras.splice(i, 1); renderCmpLoras(); sizeHint(); saveSoon(); };
+      slot.appendChild(x);
+    }
+    box.appendChild(slot);
+  });
+  $('cmpAdd').disabled = S.cmp.loras.length >= 4 || S.cmp.loras.length >= INFO.loras.length;
+}
 
 /* ---------------------------------------------------------------- описать картинку */
 function describeOnce(imageName, attempt) {
@@ -606,7 +623,7 @@ function showMoreHist() {
     const g = makeGroup(m, false);
     for (const it of items) { const c = el('div', 'cell'); g.querySelector('.grid').appendChild(c); fillCell(c, it, it.meta); }
     if (m.compare) {
-      const cols = new Set(items.map(i => (i.meta || {}).label)).size;
+      const cols = m.cols || new Set(items.map(i => (i.meta || {}).label)).size;
       g.querySelector('.grid').classList.add('cmpRow'); g.querySelector('.grid').style.setProperty('--cols', cols); addSheetBtn(g);
     }
     $('results').appendChild(g);
@@ -798,14 +815,16 @@ async function init() {
   // лоры, которых нет на диске (у коллег может не быть Albron), — убираем, иначе ComfyUI откажет весь заказ
   const lost = S.loras.filter(l => l.name && !INFO.loras.includes(l.name));
   if (lost.length) { S.loras = S.loras.filter(l => !lost.includes(l)); setTimeout(() => toast('Нет на диске, убрала: ' + lost.map(l => short(l.name)).join(', '), 6000), 800); }
-  if (!INFO.loras.includes(S.cmp.lora)) S.cmp.lora = INFO.loras[0] || '';
+  if (!Array.isArray(S.cmp.loras)) S.cmp.loras = S.cmp.lora ? [S.cmp.lora] : [];
+  delete S.cmp.lora;
+  S.cmp.loras = S.cmp.loras.filter(l => INFO.loras.includes(l)).slice(0, 4);
   // первый запуск на карте меньше 16 ГБ — по умолчанию 1K (2K там рисует в разы дольше)
   if (!saved || !saved.quality) { if (INFO.vram_mb && INFO.vram_mb < 15000) S.quality = '1k'; }
   $('prompt').value = S.prompt || '';
   fillModels(); renderLoras(); fillPresets(); renderRef();
   segSet('format', S.format); segSet('quality', S.quality); segSet('mode', S.mode); segSet('cmpSeeds', S.cmp.seeds);
   $('count').textContent = S.count; $('seed').value = S.seed; seedUi(); $('steps').value = S.steps; $('cfg').value = S.cfg; $('negative').value = S.negative;
-  $('cmpWeights').value = S.cmp.weights; loraOptions($('cmpLora'), S.cmp.lora);
+  $('cmpWeights').value = S.cmp.weights; renderCmpLoras();
   modeUi();
   $('thumb').value = S.thumb || 210; document.documentElement.style.setProperty('--thumb', (S.thumb || 210) + 'px');
   if (!INFO.has_describe) { $('describeRef').hidden = $('describeAny').hidden = true; }
@@ -825,12 +844,35 @@ async function checkUpdate() {
     const u = await api('/krea/api/update/check');
     UPD = u;
     $('updBtn').hidden = !u.available;
-    if (u.available) $('updBtn').title = `Версия ${u.latest.version}: ${u.latest.notes || ''}`;
+    if (u.available) {
+      $('updBtn').textContent = '⬆ Обновить до ' + u.latest.version;
+      $('updBtn').title = 'Что нового: ' + updNotes(u).join('; ');
+    }
+    // только что обновились — скажем, что встало
+    const cur = (u.current || {}).version, was = localStorage.getItem('krea-ver');
+    if (cur && was && was !== cur) toast('Студия обновлена до ' + cur + ' ✓ ' + (u.current.notes || ''), 8000);
+    if (cur) localStorage.setItem('krea-ver', cur);
   } catch (e) { /* нет сети — не страшно */ }
+}
+function vt(v) { return String(v || '0').split('.').map(x => parseInt(x) || 0); }
+function vNewer(a, b) { const x = vt(a), y = vt(b); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; }
+function updNotes(u) {
+  // всё, что вышло после установленной версии; если истории нет — короткая заметка
+  const cur = (u.current || {}).version, ch = (u.latest || {}).changes;
+  if (Array.isArray(ch) && ch.length) {
+    const out = [];
+    for (const c of ch) if (vNewer(c.version, cur)) for (const it of c.items || []) out.push(it);
+    if (out.length) return out.slice(0, 12);
+  }
+  return [(u.latest || {}).notes || 'исправления'];
 }
 async function doUpdate() {
   if (!UPD || !UPD.available) return;
   if (running) return toast('Сейчас рисует — обнови, когда очередь закончится');
+  const ok = await confirmBox('Новая версия ' + UPD.latest.version + ' (у тебя ' + ((UPD.current || {}).version || '?') + ')',
+    'Что нового:\n• ' + updNotes(UPD).join('\n• ') + '\n\nПресеты, библиотека промптов и картинки останутся. Обновление — до минуты.',
+    'Обновить сейчас');
+  if (!ok) return;
   $('updBtn').disabled = true; $('updBtn').textContent = 'Обновляю…';
   try {
     const r = await api('/krea/api/update/apply', {});
@@ -852,7 +894,7 @@ async function doUpdate() {
     }
   } catch (e) {
     toast('Обновление не встало: ' + e.message, 8000);
-    $('updBtn').disabled = false; $('updBtn').textContent = '⬆ Обновить';
+    $('updBtn').disabled = false; $('updBtn').textContent = '⬆ Обновить до ' + UPD.latest.version;
   }
 }
 function modeUi() {
@@ -877,7 +919,11 @@ segOn('format', v => { S.format = v; sizeHint(); });
 segOn('quality', v => { S.quality = v; sizeHint(); });
 segOn('mode', v => { S.mode = v; modeUi(); });
 segOn('cmpSeeds', v => { S.cmp.seeds = +v; sizeHint(); });
-$('cmpLora').onchange = () => { S.cmp.lora = $('cmpLora').value; saveSoon(); };
+$('cmpAdd').onclick = () => {
+  if (S.cmp.loras.length >= 4) return;
+  const next = INFO.loras.find(l => !S.cmp.loras.includes(l)); if (!next) return;
+  S.cmp.loras.push(next); renderCmpLoras(); sizeHint(); saveSoon();
+};
 $('cmpWeights').oninput = () => { S.cmp.weights = $('cmpWeights').value; sizeHint(); saveSoon(); };
 $('cntMinus').onclick = () => { S.count = Math.max(1, S.count - 1); $('count').textContent = S.count; sizeHint(); saveSoon(); };
 $('cntPlus').onclick = () => { S.count = Math.min(8, S.count + 1); $('count').textContent = S.count; sizeHint(); saveSoon(); };

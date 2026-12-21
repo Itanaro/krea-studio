@@ -616,32 +616,41 @@ async def _queue(request):
 
     jobs = []   # (настройки, сид, подпись)
     cmp_ = o.get("compare") or {}
-    if cmp_.get("lora") and cmp_.get("weights"):
+    cmp_loras = list(dict.fromkeys(l for l in (cmp_.get("loras") or [cmp_.get("lora")]) if l))[:4]
+    cols = 0
+    if cmp_loras and cmp_.get("weights"):
         seeds = [seed0 if seed0 is not None else random.randint(1, 2**31 - 1)]
         for extra in range(1, max(1, min(4, int(cmp_.get("seeds") or 1)))):
             seeds.append(random.randint(1, 2**31 - 1))
+        weights = [float(x) for x in cmp_["weights"]][:10]
+        cols = len(weights)
+        # ряды: сид × лора, столбцы: веса. Остальные лоры из списка слева остаются как есть.
         for sd in seeds:
-            for wgt in cmp_["weights"]:
-                loras = [dict(l) for l in (base.get("loras") or []) if l.get("name") != cmp_["lora"]]
-                if float(wgt) > 0:
-                    loras.append({"name": cmp_["lora"], "weight": float(wgt), "on": True})
-                jobs.append((dict(base, loras=loras), sd, f"{_lora_tag(cmp_['lora'])} {float(wgt):g}"))
+            for cl in cmp_loras:
+                for wgt in weights:
+                    loras = [dict(l) for l in (base.get("loras") or []) if l.get("name") != cl]
+                    if wgt > 0:
+                        loras.append({"name": cl, "weight": wgt, "on": True})
+                    jobs.append((dict(base, loras=loras), sd, f"{_lora_tag(cl)} {wgt:g}"))
     else:
         n = max(1, min(16, int(o.get("count") or 4)))
         for i in range(n):
             sd = seed0 + i if seed0 is not None else random.randint(1, 2**31 - 1)
             jobs.append((base, sd, ""))
 
+    if len(jobs) > 80:
+        raise web.HTTPBadRequest(text=json.dumps({"error": f"Слишком много картинок за раз ({len(jobs)}), можно до 80 — убери вес, лору или сид."}, ensure_ascii=False), content_type="application/json")
     ids, seeds = [], []
     for i, (st, sd, label) in enumerate(jobs):
         seeds.append(sd)
         meta = {k: st.get(k) for k in ("prompt", "model", "loras", "format", "quality", "w", "h", "steps", "cfg",
                                         "ref", "control", "strength", "preset")}
-        meta.update(seed=sd, group=group, index=i, label=label, compare=bool(label))
+        meta.update(seed=sd, group=group, index=i, label=label, compare=bool(label), cols=cols or None)
         tag = {"kind": "draw", "group": group, "index": i, "total": len(jobs), "label": label,
                "prompt": st["prompt"][:120], "seed": sd}
         ids.append(await _post_prompt(draw_graph(st, sd, prefix), {"client_id": cid, "meta": meta, "tag": tag}))
-    return web.json_response({"ids": ids, "seeds": seeds, "group": group, "w": w, "h": h, "format": fmt})
+    return web.json_response({"ids": ids, "seeds": seeds, "labels": [j[2] for j in jobs], "cols": cols,
+                              "group": group, "w": w, "h": h, "format": fmt})
 
 
 def _png_meta(path):
