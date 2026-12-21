@@ -1,0 +1,574 @@
+# -*- coding: utf-8 -*-
+"""Krea-студия — окно Алисы поверх ComfyUI (Krea 2 / VisualNOVA).
+
+Это «узел» ComfyUI без узлов: он только добавляет страницу и маленькое API
+к серверу ComfyUI (127.0.0.1:8188):
+  /krea/                 — само окно
+  /krea/api/info         — модели и лоры с диска
+  /krea/api/gpu          — видеопамять, загрузка, температура (nvidia-smi)
+  /krea/api/queue        — поставить заказ (рисунок или «описать картинку»)
+  /krea/api/presets      — свои пресеты (D:\\ComfyUI\\krea-studio\\presets.json)
+  /krea/api/settings     — последние настройки окна
+  /krea/api/gallery      — готовые картинки студии (новые сверху)
+  /krea/api/sheet        — склеить лист сравнения лор
+  /krea/api/open         — показать файл в проводнике
+  /krea/api/update/*     — обновление из публичного репо github.com/Itanaro/krea-studio
+Очередь, прогресс и отмена — родные ComfyUI (/queue, /interrupt, /ws).
+Картинки: ComfyUI\\output\\krea_studio\\ДАТА\\…png, настройки зашиты в сам PNG.
+"""
+import asyncio, json, os, random, re, subprocess, time, datetime, uuid
+
+from aiohttp import web, ClientSession
+import folder_paths
+from server import PromptServer
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+WEB = os.path.join(HERE, "web")
+# D:\ComfyUI  (base_path = D:\ComfyUI\ComfyUI_windows_portable\ComfyUI)
+HOME = os.path.dirname(os.path.dirname(os.path.abspath(folder_paths.base_path)))
+DATA = os.path.join(HOME, "krea-studio")
+PRESETS = os.path.join(DATA, "presets.json")
+SETTINGS = os.path.join(DATA, "settings.json")
+OUT_SUB = "krea_studio"
+NOWIN = 0x08000000 if os.name == "nt" else 0
+REPO = "Itanaro/krea-studio"
+RAW_VERSION = f"https://raw.githubusercontent.com/{REPO}/main/version.json"
+ZIP_URL = f"https://codeload.github.com/{REPO}/zip/refs/heads/main"
+ENGINE = os.path.join(HOME, "krea-engine.ps1")
+
+TE = "qwen3vl_4b_fp8_scaled.safetensors"
+VAE = "qwen_image_vae.safetensors"
+POSE_LORA = "krea2_turbo_openpose_controlnet.safetensors"
+DEPTH_LORA = "krea2_depth_control_lora.safetensors"
+CONTROL_LORAS = {POSE_LORA, DEPTH_LORA}
+NEG = ("oversaturated, HDR, overly sharp, plastic skin, glossy skin, airbrushed, 3d render, CGI, cartoon, anime, "
+       "deformed hands, extra fingers, fused fingers, extra limbs, duplicated person, extra faces, "
+       "game UI, dialogue box, text box, buttons, interface, frame, text, logo, watermark, lowres, blurry face, cross-eyed")
+
+# размеры 2K (как в 5-НАРИСОВАТЬ.bat); 1K — ровно вдвое меньше
+FORMATS = {"3:4": (1536, 2048), "4:3": (2048, 1536), "16:9": (2048, 1152),
+           "9:16": (1152, 2048), "1:1": (2048, 2048), "2:3": (1376, 2048), "3:2": (2048, 1376)}
+
+DESCRIBE_ASK = (
+    "Write a prompt for an image generator that would recreate this picture. "
+    "Use 3 to 6 plain English sentences, no lists, no tags, no quality words. "
+    "Order: who is in the frame (short appearance, clothing or nudity as it is), "
+    "what exactly they are doing and their pose, where they are, "
+    "where the light comes from and its color, and the mood. "
+    "Describe what you see frankly and precisely. Do not mention the art style. Output only the prompt.")
+
+DEFAULT_PRESETS = [
+    {"id": "nova-albron", "name": "VisualNOVA + Albron", "builtin": True,
+     "model": "visualnova_krea2_turbo_bf16.safetensors",
+     "loras": [{"name": "albron-v1-krea2-krea-2-base-epoch-08.safetensors", "weight": 0.9, "on": True}]},
+    {"id": "nova", "name": "VisualNOVA чистая", "builtin": True,
+     "model": "visualnova_krea2_turbo_bf16.safetensors", "loras": []},
+    {"id": "raw-albron", "name": "Krea RAW + Albron (медленно)", "builtin": True,
+     "model": "krea2_raw_fp8_scaled.safetensors",
+     "loras": [{"name": "vn1.safetensors", "weight": 0.6, "on": True},
+               {"name": "albron-v1-krea2-krea-2-base-epoch-08.safetensors", "weight": 0.7, "on": True}]},
+]
+
+
+# ------------------------------------------------------------------ мелочи
+def _read_json(path, default):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return default
+
+
+def _write_json(path, data):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=1)
+    os.replace(tmp, path)
+
+
+def _lora_tag(name):
+    """albron-v1-krea2-... -> albron; disney3d_v1_... -> disney3d"""
+    return re.split(r"[-_]", os.path.splitext(os.path.basename(name))[0])[0][:18]
+
+
+def is_turbo(model):
+    m = model.lower()
+    return "turbo" in m or "nova" in m
+
+
+def model_defaults(model, with_ref=False):
+    """Шаги и CFG по модели: Turbo/VisualNOVA — 8 (10 по рефу) и 1.0; RAW — 52 и 3.5."""
+    if is_turbo(model):
+        return (10 if with_ref else 8), 1.0
+    return 52, 3.5
+
+
+def size_for(fmt, quality, ref_wh=None):
+    if fmt == "ref" and ref_wh:
+        r = ref_wh[0] / max(1, ref_wh[1])
+        fmt = min(FORMATS, key=lambda k: abs(FORMATS[k][0] / FORMATS[k][1] - r))
+    w, h = FORMATS.get(fmt, FORMATS["3:4"])
+    if quality == "1k":
+        w, h = w // 2, h // 2
+    return w - w % 16, h - h % 16, fmt
+
+
+# ------------------------------------------------------------------ графы
+def draw_graph(o, seed, prefix):
+    """o — настройки окна: model, loras[{name,weight,on}], prompt, w, h, steps, cfg,
+    ref (имя во входной папке ComfyUI), control depth|pose|both, strength."""
+    model = o["model"]
+    ref = o.get("ref") or ""
+    control = o.get("control") or "depth"
+    strength = float(o.get("strength", 1.0))
+    use_pose = bool(ref) and control in ("pose", "both")
+    use_depth = bool(ref) and control in ("depth", "both")
+    g = {
+        "1": {"class_type": "UNETLoader", "inputs": {"unet_name": model, "weight_dtype": "default"}},
+        "2": {"class_type": "CLIPLoader", "inputs": {"clip_name": TE, "type": "krea2", "device": "default"}},
+        "3": {"class_type": "VAELoader", "inputs": {"vae_name": VAE}},
+        "7": {"class_type": "EmptyLatentImage", "inputs": {"width": o["w"], "height": o["h"], "batch_size": 1}},
+    }
+    m = ["1", 0]
+    if ref:
+        g["20"] = {"class_type": "LoadImage", "inputs": {"image": ref}}
+    if use_pose:
+        pose_w = strength if control == "pose" else 0.8
+        g["30"] = {"class_type": "Krea2OstrisEditModelPatch", "inputs": {"model": m, "kv_cache": True}}
+        g["31"] = {"class_type": "LoraLoaderModelOnly", "inputs": {"model": ["30", 0], "lora_name": POSE_LORA, "strength_model": pose_w}}
+        m = ["31", 0]
+    for i, l in enumerate(x for x in (o.get("loras") or []) if x.get("on", True) and x.get("name")):
+        nid = str(400 + i)
+        g[nid] = {"class_type": "LoraLoaderModelOnly", "inputs": {"model": m, "lora_name": l["name"], "strength_model": float(l.get("weight", 1.0))}}
+        m = [nid, 0]
+    if use_depth:
+        g["50"] = {"class_type": "DepthAnythingV2Preprocessor", "inputs": {"image": ["20", 0], "ckpt_name": "depth_anything_v2_vitl.pth", "resolution": 1024}}
+        g["51"] = {"class_type": "Krea2ControlLoRALoader", "inputs": {"model": m, "lora_name": DEPTH_LORA, "strength": strength}}
+        g["52"] = {"class_type": "Krea2ControlImageEncode", "inputs": {
+            "control_image": ["50", 0], "vae": ["3", 0], "resize": "match_latent_size", "upscale_method": "lanczos",
+            "crop": "center", "channel_mode": "grayscale", "normalize": "per_image_minmax", "invert": False,
+            "batch_mode": "independent_images", "latent": ["7", 0]}}
+        g["53"] = {"class_type": "Krea2ControlApply", "inputs": {"model": ["51", 0], "control_latent": ["52", 0]}}
+        m = ["53", 0]
+    neg = o.get("negative") or NEG
+    if use_pose:
+        g["21"] = {"class_type": "DWPreprocessor", "inputs": {
+            "image": ["20", 0], "detect_hand": "enable", "detect_body": "enable", "detect_face": "enable",
+            "resolution": 1024, "bbox_detector": "yolox_l.onnx",
+            "pose_estimator": "dw-ll_ucoco_384_bs5.torchscript.pt", "scale_stick_for_xinsr_cn": "disable"}}
+        g["22"] = {"class_type": "FluxKontextImageScale", "inputs": {"image": ["21", 0]}}
+        g["5"] = {"class_type": "TextEncodeKrea2OstrisEdit", "inputs": {"clip": ["2", 0], "prompt": o["prompt"], "vae": ["3", 0], "image1": ["22", 0]}}
+        g["6"] = {"class_type": "TextEncodeKrea2OstrisEdit", "inputs": {"clip": ["2", 0], "prompt": neg, "vae": ["3", 0], "image1": ["22", 0]}}
+        g["25"] = {"class_type": "FluxKontextMultiReferenceLatentMethod", "inputs": {"conditioning": ["5", 0], "reference_latents_method": "index_timestep_zero"}}
+        g["26"] = {"class_type": "FluxKontextMultiReferenceLatentMethod", "inputs": {"conditioning": ["6", 0], "reference_latents_method": "index_timestep_zero"}}
+        pos, ng = ["25", 0], ["26", 0]
+    else:
+        g["5"] = {"class_type": "CLIPTextEncode", "inputs": {"clip": ["2", 0], "text": o["prompt"]}}
+        g["6"] = {"class_type": "CLIPTextEncode", "inputs": {"clip": ["2", 0], "text": neg}}
+        pos, ng = ["5", 0], ["6", 0]
+    g["8"] = {"class_type": "KSampler", "inputs": {
+        "model": m, "positive": pos, "negative": ng, "latent_image": ["7", 0], "seed": seed,
+        "steps": int(o["steps"]), "cfg": float(o["cfg"]), "sampler_name": "euler", "scheduler": "simple", "denoise": 1.0}}
+    g["9"] = {"class_type": "VAEDecode", "inputs": {"samples": ["8", 0], "vae": ["3", 0]}}
+    g["10"] = {"class_type": "SaveImage", "inputs": {"images": ["9", 0], "filename_prefix": prefix}}
+    return g
+
+
+def describe_graph(image_name, ask=None):
+    """Описать картинку текстовым кодировщиком самой Креи (Qwen3-VL 4B) — он и так в памяти."""
+    return {
+        "1": {"class_type": "CLIPLoader", "inputs": {"clip_name": TE, "type": "krea2", "device": "default"}},
+        "2": {"class_type": "LoadImage", "inputs": {"image": image_name}},
+        "3": {"class_type": "ImageScaleToTotalPixels", "inputs": {"image": ["2", 0], "upscale_method": "area", "megapixels": 0.6, "resolution_steps": 1}},
+        "4": {"class_type": "TextGenerate", "inputs": {"clip": ["1", 0], "prompt": ask or DESCRIBE_ASK, "image": ["3", 0],
+                                                         "max_length": 320, "sampling_mode": "off"}},
+        "5": {"class_type": "PreviewAny", "inputs": {"source": ["4", 0]}},
+    }
+
+
+# ------------------------------------------------------------------ ComfyUI
+async def _post_prompt(graph, extra):
+    srv = PromptServer.instance
+    port = getattr(srv, "port", 8188) or 8188
+    payload = {"prompt": graph, "client_id": extra.get("client_id") or "krea-studio",
+               "extra_data": {"extra_pnginfo": {"krea_studio": extra.get("meta", {})}, "krea_studio": extra.get("tag", {})}}
+    async with ClientSession() as s:
+        async with s.post(f"http://127.0.0.1:{port}/prompt", json=payload) as r:
+            data = await r.json(content_type=None)
+            if r.status != 200:
+                err = data.get("error", {}) if isinstance(data, dict) else {}
+                nodes = data.get("node_errors", {}) if isinstance(data, dict) else {}
+                msg = err.get("message") or "ComfyUI не принял заказ"
+                for ne in nodes.values():
+                    for e in ne.get("errors", []):
+                        msg += f" — {e.get('details') or e.get('message')}"
+                        break
+                    break
+                raise web.HTTPBadRequest(text=json.dumps({"error": msg}, ensure_ascii=False), content_type="application/json")
+            return data["prompt_id"]
+
+
+def _ref_size(name):
+    try:
+        from PIL import Image
+        with Image.open(os.path.join(folder_paths.get_input_directory(), name)) as im:
+            return im.width, im.height
+    except Exception:
+        return None
+
+
+def _models():
+    try:
+        return sorted(folder_paths.get_filename_list("diffusion_models"))
+    except Exception:
+        return []
+
+
+def _loras():
+    try:
+        return sorted(l for l in folder_paths.get_filename_list("loras") if os.path.basename(l) not in CONTROL_LORAS)
+    except Exception:
+        return []
+
+
+# ------------------------------------------------------------------ маршруты
+routes = PromptServer.instance.routes
+NO_CACHE = {"Cache-Control": "no-store"}
+
+
+@routes.get("/krea")
+async def _root_redirect(request):
+    raise web.HTTPFound("/krea/")
+
+
+@routes.get("/krea/")
+async def _index(request):
+    return web.FileResponse(os.path.join(WEB, "index.html"), headers=NO_CACHE)
+
+
+@routes.get("/krea/static/{name}")
+async def _static(request):
+    name = os.path.basename(request.match_info["name"])
+    p = os.path.join(WEB, name)
+    if not os.path.isfile(p):
+        raise web.HTTPNotFound()
+    return web.FileResponse(p, headers=NO_CACHE)
+
+
+@routes.get("/krea/api/info")
+async def _info(request):
+    return web.json_response({
+        "models": _models(), "loras": _loras(), "formats": list(FORMATS),
+        "home": HOME, "has_describe": "TextGenerate" in _node_names(), "version": _version(),
+    })
+
+
+def _node_names():
+    try:
+        import nodes
+        return set(nodes.NODE_CLASS_MAPPINGS)
+    except Exception:
+        return set()
+
+
+_gpu_cache = {"t": 0, "v": None}
+
+
+@routes.get("/krea/api/gpu")
+async def _gpu(request):
+    if time.time() - _gpu_cache["t"] < 0.8 and _gpu_cache["v"]:
+        return web.json_response(_gpu_cache["v"])
+
+    def ask():
+        try:
+            r = subprocess.run(["nvidia-smi", "--query-gpu=name,memory.used,memory.total,utilization.gpu,temperature.gpu,power.draw",
+                                "--format=csv,noheader,nounits"], capture_output=True, text=True, timeout=5, creationflags=NOWIN)
+            parts = [x.strip() for x in r.stdout.strip().splitlines()[0].split(",")]
+
+            def num(x):
+                try:
+                    return float(x)
+                except Exception:
+                    return 0.0
+            return {"name": parts[0], "used": num(parts[1]), "total": num(parts[2]),
+                    "util": num(parts[3]), "temp": num(parts[4]), "power": num(parts[5]) if len(parts) > 5 else 0}
+        except Exception as e:
+            return {"error": str(e)}
+    v = await asyncio.get_running_loop().run_in_executor(None, ask)
+    _gpu_cache.update(t=time.time(), v=v)
+    return web.json_response(v)
+
+
+@routes.get("/krea/api/presets")
+async def _presets_get(request):
+    mine = _read_json(PRESETS, [])
+    return web.json_response(DEFAULT_PRESETS + [p for p in mine if not p.get("builtin")])
+
+
+@routes.post("/krea/api/presets")
+async def _presets_set(request):
+    data = await request.json()
+    mine = [p for p in (data if isinstance(data, list) else []) if not p.get("builtin")]
+    _write_json(PRESETS, mine)
+    return web.json_response({"ok": True, "count": len(mine)})
+
+
+@routes.get("/krea/api/settings")
+async def _settings_get(request):
+    return web.json_response(_read_json(SETTINGS, {}))
+
+
+@routes.post("/krea/api/settings")
+async def _settings_set(request):
+    _write_json(SETTINGS, await request.json())
+    return web.json_response({"ok": True})
+
+
+@routes.post("/krea/api/queue")
+async def _queue(request):
+    """{kind: draw|describe, client_id, ...}
+    draw: model, loras, prompt, format, quality(1k|2k), count, seed(None=случайный), steps, cfg,
+          ref, control, strength, compare {lora, weights[]} — сравнение лоры по весам (один сид).
+    describe: image."""
+    o = await request.json()
+    cid = o.get("client_id") or "krea-studio"
+    if o.get("kind") == "describe":
+        img = o.get("image") or ""
+        if not img:
+            raise web.HTTPBadRequest(text='{"error":"нет картинки"}', content_type="application/json")
+        pid = await _post_prompt(describe_graph(img, o.get("ask")), {"client_id": cid, "tag": {"kind": "describe"}})
+        return web.json_response({"ids": [pid]})
+
+    prompt = (o.get("prompt") or "").strip()
+    if not prompt:
+        raise web.HTTPBadRequest(text='{"error":"Пустой промпт"}', content_type="application/json")
+    model = o.get("model") or ""
+    if model not in _models():
+        raise web.HTTPBadRequest(text=json.dumps({"error": f"Модель не найдена: {model}"}, ensure_ascii=False), content_type="application/json")
+    ref = o.get("ref") or ""
+    if ref and not is_turbo(model):
+        raise web.HTTPBadRequest(text=json.dumps({"error": "По рефу рисует только Turbo-модель (VisualNOVA)."}, ensure_ascii=False), content_type="application/json")
+    w, h, fmt = size_for(o.get("format") or "3:4", o.get("quality") or "2k", _ref_size(ref) if ref else None)
+    d_steps, d_cfg = model_defaults(model, bool(ref))
+    base = dict(o, prompt=prompt, w=w, h=h, format=fmt,
+                steps=int(o.get("steps") or d_steps), cfg=float(o.get("cfg") or d_cfg))
+    day = datetime.datetime.now().strftime("%Y-%m-%d")
+    group = uuid.uuid4().hex[:8]
+    prefix = f"{OUT_SUB}/{day}/{datetime.datetime.now().strftime('%H%M%S')}_{group}"
+    seed0 = o.get("seed")
+    try:
+        seed0 = int(seed0) if seed0 not in (None, "", "random") else None
+    except Exception:
+        seed0 = None
+
+    jobs = []   # (настройки, сид, подпись)
+    cmp_ = o.get("compare") or {}
+    if cmp_.get("lora") and cmp_.get("weights"):
+        seeds = [seed0 if seed0 is not None else random.randint(1, 2**31 - 1)]
+        for extra in range(1, max(1, min(4, int(cmp_.get("seeds") or 1)))):
+            seeds.append(random.randint(1, 2**31 - 1))
+        for sd in seeds:
+            for wgt in cmp_["weights"]:
+                loras = [dict(l) for l in (base.get("loras") or []) if l.get("name") != cmp_["lora"]]
+                if float(wgt) > 0:
+                    loras.append({"name": cmp_["lora"], "weight": float(wgt), "on": True})
+                jobs.append((dict(base, loras=loras), sd, f"{_lora_tag(cmp_['lora'])} {float(wgt):g}"))
+    else:
+        n = max(1, min(16, int(o.get("count") or 4)))
+        for i in range(n):
+            sd = seed0 + i if seed0 is not None else random.randint(1, 2**31 - 1)
+            jobs.append((base, sd, ""))
+
+    ids = []
+    for i, (st, sd, label) in enumerate(jobs):
+        meta = {k: st.get(k) for k in ("prompt", "model", "loras", "format", "quality", "w", "h", "steps", "cfg",
+                                        "ref", "control", "strength", "preset")}
+        meta.update(seed=sd, group=group, index=i, label=label, compare=bool(label))
+        tag = {"kind": "draw", "group": group, "index": i, "total": len(jobs), "label": label,
+               "prompt": st["prompt"][:120], "seed": sd}
+        ids.append(await _post_prompt(draw_graph(st, sd, prefix), {"client_id": cid, "meta": meta, "tag": tag}))
+    return web.json_response({"ids": ids, "group": group, "w": w, "h": h, "format": fmt})
+
+
+def _png_meta(path):
+    try:
+        from PIL import Image
+        with Image.open(path) as im:
+            raw = im.info.get("krea_studio")
+            return json.loads(raw) if raw else {}
+    except Exception:
+        return {}
+
+
+@routes.get("/krea/api/gallery")
+async def _gallery(request):
+    limit = int(request.rel_url.query.get("limit", "120"))
+    root = os.path.join(folder_paths.get_output_directory(), OUT_SUB)
+    files = []
+    for dp, _, fns in os.walk(root):
+        for fn in fns:
+            if fn.lower().endswith(".png"):
+                p = os.path.join(dp, fn)
+                files.append((os.path.getmtime(p), p))
+    files.sort(reverse=True)
+
+    def build():
+        out = []
+        for mt, p in files[:limit]:
+            rel = os.path.relpath(p, folder_paths.get_output_directory())
+            sub, fn = os.path.split(rel)
+            out.append({"filename": fn, "subfolder": sub.replace("\\", "/"), "type": "output",
+                        "time": mt, "meta": _png_meta(p)})
+        return out
+    return web.json_response(await asyncio.get_running_loop().run_in_executor(None, build))
+
+
+def _out_path(sub, fn):
+    base = os.path.abspath(folder_paths.get_output_directory())
+    p = os.path.abspath(os.path.join(base, sub or "", os.path.basename(fn)))
+    if not p.startswith(base + os.sep):
+        raise web.HTTPForbidden()
+    return p
+
+
+@routes.post("/krea/api/open")
+async def _open(request):
+    o = await request.json()
+    if o.get("folder") == "root":
+        p = os.path.join(folder_paths.get_output_directory(), OUT_SUB)
+        os.makedirs(p, exist_ok=True)
+        subprocess.Popen(["explorer", p])
+    else:
+        p = _out_path(o.get("subfolder"), o.get("filename"))
+        subprocess.Popen(["explorer", "/select,", p])
+    return web.json_response({"ok": True})
+
+
+@routes.post("/krea/api/sheet")
+async def _sheet(request):
+    """Склеивает лист сравнения: {items:[{subfolder, filename, label}], cols, title}."""
+    o = await request.json()
+    items = o.get("items") or []
+    if not items:
+        raise web.HTTPBadRequest()
+
+    def build():
+        from PIL import Image, ImageDraw, ImageFont
+        ims = [Image.open(_out_path(it.get("subfolder"), it.get("filename"))).convert("RGB") for it in items]
+        cell_w = 640
+        cell_h = round(cell_w * ims[0].height / ims[0].width)
+        cols = max(1, min(int(o.get("cols") or len(ims)), len(ims)))
+        rows = (len(ims) + cols - 1) // cols
+        lab, top = 44, 56
+        sheet = Image.new("RGB", (cols * cell_w, top + rows * (cell_h + lab)), (18, 16, 20))
+        d = ImageDraw.Draw(sheet)
+        try:
+            f = ImageFont.truetype("segoeui.ttf", 26); ft = ImageFont.truetype("segoeuib.ttf", 28)
+        except Exception:
+            f = ft = ImageFont.load_default()
+        d.text((16, 12), (o.get("title") or "")[:140], fill=(243, 239, 245), font=ft)
+        for i, (im, it) in enumerate(zip(ims, items)):
+            x, y = (i % cols) * cell_w, top + (i // cols) * (cell_h + lab)
+            sheet.paste(im.resize((cell_w, cell_h), Image.LANCZOS), (x, y))
+            d.text((x + 12, y + cell_h + 6), str(it.get("label") or ""), fill=(255, 154, 203), font=f)
+        day = datetime.datetime.now().strftime("%Y-%m-%d")
+        sub = f"{OUT_SUB}/sheets"
+        os.makedirs(os.path.join(folder_paths.get_output_directory(), sub), exist_ok=True)
+        fn = f"{day}_{datetime.datetime.now().strftime('%H%M%S')}_sravnenie.jpg"
+        p = _out_path(sub, fn)
+        sheet.save(p, quality=92)
+        return {"subfolder": sub, "filename": fn, "path": p}
+    res = await asyncio.get_running_loop().run_in_executor(None, build)
+    subprocess.Popen(["explorer", "/select,", res["path"]])
+    return web.json_response(res)
+
+
+# ------------------------------------------------------------------ обновление
+def _version():
+    return _read_json(os.path.join(HERE, "version.json"), {"version": "0.0.0"})
+
+
+def _vt(v):
+    try:
+        return tuple(int(x) for x in str(v).split("."))
+    except Exception:
+        return (0,)
+
+
+def _fetch(url, timeout=30):
+    import urllib.request
+    req = urllib.request.Request(url, headers={"User-Agent": "krea-studio", "Cache-Control": "no-cache"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.read()
+
+
+@routes.get("/krea/api/update/check")
+async def _upd_check(request):
+    cur = _version()
+    try:
+        raw = await asyncio.get_running_loop().run_in_executor(None, lambda: _fetch(RAW_VERSION + f"?t={int(time.time())}", 10))
+        latest = json.loads(raw.decode("utf-8-sig"))
+    except Exception as e:
+        return web.json_response({"current": cur, "error": str(e)})
+    return web.json_response({"current": cur, "latest": latest,
+                              "available": _vt(latest.get("version")) > _vt(cur.get("version"))})
+
+
+@routes.post("/krea/api/update/apply")
+async def _upd_apply(request):
+    """Качает свежий main архивом и раскладывает: код узла — сюда, launcher/ — в HOME/krea-studio/
+    (krea-engine.ps1 — в HOME). Пресеты и настройки не трогает."""
+    def work():
+        import io, zipfile, hashlib
+        data = _fetch(ZIP_URL, 120)
+        z = zipfile.ZipFile(io.BytesIO(data))
+        top = z.namelist()[0].split("/")[0] + "/"
+        changed_py = False
+        for name in z.namelist():
+            if name.endswith("/") or not name.startswith(top):
+                continue
+            rel = name[len(top):]
+            if not rel or rel.startswith((".git", ".github/")):
+                continue
+            if rel.startswith("launcher/"):
+                fn = rel[len("launcher/"):]
+                dst = os.path.join(HOME, fn) if fn == "krea-engine.ps1" else os.path.join(DATA, fn)
+            else:
+                dst = os.path.join(HERE, *rel.split("/"))
+            body = z.read(name)
+            old = None
+            if os.path.isfile(dst):
+                with open(dst, "rb") as f:
+                    old = f.read()
+            if old == body:
+                continue
+            if dst.endswith(".py") and dst.startswith(HERE):
+                changed_py = True
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            tmp = dst + ".new"
+            with open(tmp, "wb") as f:
+                f.write(body)
+            os.replace(tmp, dst)
+        return {"ok": True, "version": _version(), "restart": changed_py}
+    try:
+        return web.json_response(await asyncio.get_running_loop().run_in_executor(None, work))
+    except Exception as e:
+        return web.json_response({"ok": False, "error": str(e)}, status=500)
+
+
+@routes.post("/krea/api/restart")
+async def _restart(request):
+    """Перезапуск движка (нужен после обновления кода узла): отдельный PowerShell выключает и снова включает Krea."""
+    if not os.path.isfile(ENGINE):
+        return web.json_response({"ok": False, "error": "не нашла krea-engine.ps1"}, status=500)
+    cmd = (f"Start-Sleep -Seconds 1; & '{ENGINE}' -Stop -Quiet; Start-Sleep -Seconds 2; & '{ENGINE}' -Quiet")
+    flags = 0x00000008 | 0x00000200 | NOWIN   # DETACHED_PROCESS | NEW_PROCESS_GROUP | NO_WINDOW
+    subprocess.Popen(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-Command", cmd],
+                     creationflags=flags, close_fds=True)
+    return web.json_response({"ok": True})
+
+
+NODE_CLASS_MAPPINGS = {}
+NODE_DISPLAY_NAME_MAPPINGS = {}
+print("[krea-studio] окно: http://127.0.0.1:8188/krea/")

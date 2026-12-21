@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Krea — студия</title>
+<link rel="stylesheet" href="/krea/static/studio.css">
+</head>
+<body>
+
+<!-- ============ шапка ============ -->
+<header class="top">
+  <div class="brand">
+    <div class="logo">K</div>
+    <div>
+      <div class="ttl">Krea студия</div>
+      <div class="sub" id="engine">на связи</div>
+    </div>
+  </div>
+  <div class="gpu" id="gpu" title="Видеокарта: сколько памяти занято и насколько она сейчас загружена">
+    <div class="gm">
+      <div class="row"><span>Видеопамять</span><b id="vram">—</b></div>
+      <div class="meter"><i id="vramBar"></i></div>
+    </div>
+    <div class="gm">
+      <div class="row"><span>Загрузка</span><b id="util">—</b></div>
+      <div class="meter util"><i id="utilBar"></i></div>
+    </div>
+    <div class="gx"><span id="gpuName">—</span><span id="gpuTemp"></span></div>
+  </div>
+  <button class="btn" id="updBtn" hidden title="Вышла новая версия студии">⬆ Обновить</button>
+  <button class="btn ghost" id="openRoot" title="Папка со всеми картинками студии">📁 Папка</button>
+</header>
+
+<div class="app">
+<!-- ============ слева: чем рисовать ============ -->
+<aside class="side">
+  <section class="card">
+    <div class="h">Пресет
+      <span class="hbtns">
+        <button class="mini" id="presetSave" title="Сохранить текущие модель и лоры как пресет">＋ сохранить</button>
+        <button class="mini danger" id="presetDel" title="Удалить этот пресет">удалить</button>
+      </span>
+    </div>
+    <select id="preset"></select>
+    <div class="h sp">Модель</div>
+    <select id="model"></select>
+    <div class="hint" id="modelHint"></div>
+  </section>
+
+  <section class="card">
+    <div class="h">Лоры <button class="mini" id="loraAdd">＋ лора</button></div>
+    <div id="loras"></div>
+    <div class="hint" id="lorasEmpty">Без лор.</div>
+  </section>
+
+  <section class="card" id="refCard">
+    <div class="h">Реф на позу <button class="mini" id="refClear" hidden>убрать</button></div>
+    <div class="drop" id="refDrop" tabindex="0" title="Перетащи картинку, вставь Ctrl+V или кликни">
+      <img id="refImg" alt="" hidden>
+      <div class="dropTxt" id="refTxt"></div>
+    </div>
+    <input type="file" id="refFile" accept="image/*" hidden>
+    <div id="refOpts" hidden>
+      <div class="seg full" id="control">
+        <button data-v="depth" class="on" title="Поза и силуэты точь-в-точь, лучше всего для пар">Глубина</button>
+        <button data-v="pose" title="Только скелет — для одной фигуры">Скелет</button>
+        <button data-v="both" title="Обе сразу (обычно хуже одной глубины)">Обе</button>
+      </div>
+      <label class="slider" title="1.0 — поза точь-в-точь, 0.6–0.8 — свободнее">
+        <span>Сила</span>
+        <input type="range" id="strength" min="0.3" max="1.2" step="0.05" value="1">
+        <output id="strengthOut">1.00</output>
+      </label>
+      <div class="ticks"><span>свободнее</span><span>точь-в-точь</span></div>
+      <button class="btn ghost wide" id="describeRef">✦ Промпт по рефу</button>
+    </div>
+  </section>
+
+  <details class="card" id="adv">
+    <summary class="h">Дополнительно</summary>
+    <div class="grid2">
+      <label><span class="k">Шаги</span><input id="steps" placeholder="авто" inputmode="numeric"></label>
+      <label><span class="k">CFG</span><input id="cfg" placeholder="авто" inputmode="decimal"></label>
+    </div>
+    <div class="k sp">Негатив (для Turbo почти не влияет)</div>
+    <textarea id="negative" rows="3" placeholder="по умолчанию — стандартный"></textarea>
+  </details>
+</aside>
+
+<!-- ============ центр ============ -->
+<main class="main" id="main">
+  <div class="compose">
+    <div class="tabs" id="mode">
+      <button data-v="draw" class="on">Рисовать</button>
+      <button data-v="compare">Сравнить лору</button>
+    </div>
+
+    <div class="prompt card" id="promptBox">
+      <textarea id="prompt" rows="3" placeholder="Кто → что делает → где → откуда свет и какого цвета → настроение. По-английски. Можно бросить сюда картинку — напишу промпт по ней."></textarea>
+
+      <div class="cmp" id="cmpBox" hidden>
+        <span class="k">Лора</span><select id="cmpLora"></select>
+        <span class="k">Веса</span><input id="cmpWeights" value="0, 0.3, 0.6, 0.9, 1.2" title="Через запятую">
+        <span class="k">Сидов</span>
+        <div class="seg" id="cmpSeeds"><button data-v="1" class="on">1</button><button data-v="2">2</button><button data-v="3">3</button></div>
+      </div>
+
+      <div class="tools">
+        <div class="seg" id="format" title="Формат кадра">
+          <button data-v="3:4" class="on">3:4</button><button data-v="4:3">4:3</button>
+          <button data-v="16:9">16:9</button><button data-v="9:16">9:16</button>
+          <button data-v="1:1">1:1</button><button data-v="2:3">2:3</button><button data-v="3:2">3:2</button>
+          <button data-v="ref" id="fmtRef" title="Пропорции как у рефа" disabled>как реф</button>
+        </div>
+        <div class="seg" id="quality">
+          <button data-v="1k" title="Быстрый черновик, вдвое меньше">1K</button>
+          <button data-v="2k" class="on">2K</button>
+        </div>
+        <div class="stepper" id="countBox" title="Сколько вариантов">
+          <button id="cntMinus">−</button><output id="count">4</output><button id="cntPlus">＋</button>
+        </div>
+        <div class="seedBox" title="Пусто — каждый раз новый сид">
+          <span class="k">сид</span><input id="seed" placeholder="случайный" inputmode="numeric"><button class="icon" id="seedRnd" title="Снова случайный">🎲</button>
+        </div>
+      </div>
+
+      <div class="actions">
+        <div class="hint" id="sizeHint"></div>
+        <div class="line">
+          <button class="btn ghost" id="describeAny" title="Выбрать любую картинку и получить по ней промпт">✦ Промпт по картинке</button>
+          <button class="btn big" id="go" title="Ctrl+Enter">Нарисовать</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="qstrip" id="qStrip" hidden>
+      <div class="qhead"><span id="qTitle">Очередь</span><button class="mini danger" id="stopAll" title="Остановить текущую и убрать все ожидающие">Остановить всё</button></div>
+      <div class="qlist" id="qList"></div>
+    </div>
+  </div>
+
+  <div class="rhead">
+    <span class="k" id="histTitle">Картинки</span>
+    <label class="thumbSize" title="Размер превью"><span>🔍</span><input type="range" id="thumb" min="120" max="420" step="10" value="210"></label>
+  </div>
+  <div class="results" id="results"></div>
+  <div class="more"><button class="btn ghost" id="moreHist" hidden>Показать ещё</button></div>
+  <div class="empty" id="emptyState" hidden>Здесь появятся картинки. Напиши промпт и нажми «Нарисовать» — или Ctrl+Enter.</div>
+</main>
+</div>
+
+<!-- ============ просмотр ============ -->
+<div class="viewer" id="viewer" hidden>
+  <button class="vx" id="vClose" title="Закрыть (Esc)">×</button>
+  <button class="vnav l" id="vPrev" title="←">‹</button>
+  <img id="vImg" alt="">
+  <button class="vnav r" id="vNext" title="→">›</button>
+  <div class="vbar">
+    <div class="vinfo" id="vInfo"></div>
+    <div class="line wrap center">
+      <button class="btn ghost" id="vCopy" title="Ctrl+C">Копировать</button>
+      <button class="btn ghost" id="vFolder">Показать в папке</button>
+      <button class="btn ghost" id="vAsRef">Взять рефом</button>
+      <button class="btn ghost" id="vTake">Взять настройки</button>
+      <button class="btn" id="vMore">Ещё 4 таких</button>
+    </div>
+  </div>
+</div>
+
+<div class="dlg" id="dlg" hidden>
+  <div class="dlgBox card">
+    <div class="h" id="dlgTitle"></div>
+    <input id="dlgInput">
+    <div class="line end sp"><button class="btn ghost" id="dlgNo">Отмена</button><button class="btn" id="dlgYes">Сохранить</button></div>
+  </div>
+</div>
+
+<div class="offline" id="offline" hidden>
+  <div class="card">
+    <div class="h" id="offTitle">Krea выключена</div>
+    <p id="offText">Запусти ярлык «Krea студия» (или тумблер «Krea» в пульте) — окно само оживёт.</p>
+  </div>
+</div>
+
+<div class="toast" id="toast" hidden></div>
+<input type="file" id="anyFile" accept="image/*" hidden>
+<script src="/krea/static/studio.js"></script>
+</body>
+</html>

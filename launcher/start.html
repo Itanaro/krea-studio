@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><title>Krea студия</title>
+<style>
+html,body{height:100%;margin:0}
+body{background:radial-gradient(50% 40% at 95% 0%,rgba(255,106,176,.2),transparent 70%),#121014;color:#f3eff5;
+ font:15px/1.5 "Segoe UI",system-ui,sans-serif;display:grid;place-items:center}
+.c{text-align:center;max-width:440px}
+.logo{width:64px;height:64px;border-radius:18px;margin:0 auto 18px;background:linear-gradient(135deg,#ffa3cf,#ff6ab0 55%,#e86fd0);
+ color:#3b0b22;font:800 32px "Segoe UI";display:grid;place-items:center;animation:p 1.6s ease-in-out infinite}
+@keyframes p{50%{transform:scale(.92);opacity:.75}}
+.s{color:#ada5b4;font-size:13px;margin-top:6px}
+.err{color:#ff7d8c}
+</style></head><body>
+<div class="c"><div class="logo">K</div><div id="t">Включаю Krea…</div>
+<div class="s" id="s">Первый запуск — до минуты. Окно откроется само.</div></div>
+<script>
+const URL_ = 'http://127.0.0.1:8188/krea/';
+const t0 = Date.now();
+async function tick() {
+  try {
+    const r = await fetch('http://127.0.0.1:8188/krea/api/info', { cache: 'no-store' });
+    if (r.ok) { location.replace(URL_); return; }
+  } catch (e) {}
+  const s = Math.round((Date.now() - t0) / 1000);
+  if (s > 200) {
+    document.getElementById('t').textContent = 'Krea не запустилась';
+    document.getElementById('t').className = 'err';
+    document.getElementById('s').textContent = 'Посмотри файл comfy.log.err в папке ComfyUI. Возможно, видеокарту занял Стейбл — выключи его и запусти ярлык ещё раз.';
+    return;
+  }
+  document.getElementById('s').textContent = 'Первый запуск — до минуты. Прошло ' + s + ' с.';
+  setTimeout(tick, 1000);
+}
+tick();
+</script></body></html>

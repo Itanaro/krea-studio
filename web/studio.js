@@ -1,0 +1,674 @@
+'use strict';
+/* Krea студия — окно поверх ComfyUI. Всё общение — с тем же сервером (127.0.0.1:8188). */
+const $ = id => document.getElementById(id);
+const CID = 'krea-studio-' + Math.random().toString(36).slice(2, 10);
+const DEF = {
+  model: 'visualnova_krea2_turbo_bf16.safetensors',
+  loras: [{ name: 'albron-v1-krea2-krea-2-base-epoch-08.safetensors', weight: 0.9, on: true }],
+  preset: 'nova-albron', ref: null, control: 'depth', strength: 1, format: '3:4', quality: '2k', count: 4,
+  seed: '', steps: '', cfg: '', negative: '', mode: 'draw', prompt: '',
+  cmp: { lora: 'albron-v1-krea2-krea-2-base-epoch-08.safetensors', weights: '0, 0.3, 0.6, 0.9, 1.2', seeds: 1 },
+};
+const FMT = { '3:4': [1536, 2048], '4:3': [2048, 1536], '16:9': [2048, 1152], '9:16': [1152, 2048], '1:1': [2048, 2048], '2:3': [1376, 2048], '3:2': [2048, 1376] };
+let S = JSON.parse(JSON.stringify(DEF));
+let INFO = { models: [], loras: [] };
+let PRESETS = [];
+const jobs = new Map();          // prompt_id -> {kind, cell, group, resolve}
+let progress = {};               // prompt_id -> [value, max]
+let running = null;
+let offlineHits = 0;
+
+/* ---------------------------------------------------------------- мелочи */
+async function api(path, body) {
+  const r = await fetch(path, body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  let data = null;
+  try { data = await r.json(); } catch (e) { /* пусто */ }
+  if (!r.ok) throw new Error((data && (data.error && (data.error.message || data.error))) || ('ошибка ' + r.status));
+  return data;
+}
+let toastT;
+function toast(msg, ms = 3500) {
+  const t = $('toast'); t.textContent = msg; t.hidden = false;
+  clearTimeout(toastT); toastT = setTimeout(() => { t.hidden = true; }, ms);
+}
+const short = n => (n || '').replace(/\.safetensors$/i, '').split(/[\\/]/).pop();
+const viewUrl = im => '/view?' + new URLSearchParams({ filename: im.filename, subfolder: im.subfolder || '', type: im.type || 'output' });
+const isTurbo = m => /turbo|nova/i.test(m || '');
+function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+let saveT;
+function saveSoon() {
+  clearTimeout(saveT);
+  saveT = setTimeout(() => { S.prompt = $('prompt').value; api('/krea/api/settings', S).catch(() => {}); }, 600);
+}
+function segSet(id, v) { for (const b of $(id).querySelectorAll('button')) b.classList.toggle('on', b.dataset.v === String(v)); }
+function segOn(id, fn) {
+  $(id).addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b || b.disabled) return;
+    segSet(id, b.dataset.v); fn(b.dataset.v); saveSoon();
+  });
+}
+
+/* ---------------------------------------------------------------- видеокарта */
+async function pollGpu() {
+  try {
+    const g = await api('/krea/api/gpu');
+    offlineHits = 0; if (!restarting) $('offline').hidden = true;
+    if (g.total) {
+      const pct = Math.round(100 * g.used / g.total);
+      $('vram').textContent = `${(g.used / 1024).toFixed(1)} / ${(g.total / 1024).toFixed(0)} ГБ`;
+      $('vramBar').style.width = pct + '%';
+      $('vramBar').parentElement.classList.toggle('hot', pct > 90);
+      $('util').textContent = Math.round(g.util) + ' %';
+      $('utilBar').style.width = Math.round(g.util) + '%';
+      $('gpuName').textContent = (g.name || '').replace(/^NVIDIA\s+(GeForce\s+)?/i, '');
+      $('gpuTemp').textContent = g.temp ? `${Math.round(g.temp)}°C · ${Math.round(g.power || 0)} Вт` : '';
+    }
+  } catch (e) {
+    if (++offlineHits >= 3 && !restarting) $('offline').hidden = false;
+  }
+}
+
+/* ---------------------------------------------------------------- модель, лоры, пресеты */
+function fillModels() {
+  const sel = $('model'); sel.innerHTML = '';
+  const list = INFO.models.includes(S.model) || !S.model ? INFO.models : [S.model, ...INFO.models];
+  for (const m of list) { const o = el('option', null, short(m)); o.value = m; sel.appendChild(o); }
+  sel.value = S.model;
+  modelHint();
+}
+function modelHint() {
+  const t = isTurbo(S.model);
+  $('modelHint').textContent = t ? 'Быстрая (Turbo): ~25–40 с на кадр 2K.' : 'Медленная (RAW): ~4,5 мин на кадр 2K. По рефу не рисует.';
+  $('refCard').classList.toggle('dim', !t);
+  sizeHint();
+}
+function loraOptions(sel, cur) {
+  sel.innerHTML = '';
+  const list = INFO.loras.includes(cur) || !cur ? INFO.loras : [cur, ...INFO.loras];
+  for (const l of list) { const o = el('option', null, short(l)); o.value = l; sel.appendChild(o); }
+  sel.value = cur || '';
+}
+function renderLoras() {
+  const box = $('loras'); box.innerHTML = '';
+  $('lorasEmpty').hidden = S.loras.length > 0;
+  S.loras.forEach((l, i) => {
+    const row = el('div', 'lora' + (l.on ? '' : ' off'));
+    const l1 = el('div', 'l1'), l2 = el('div', 'l2');
+    const sel = el('select'); loraOptions(sel, l.name); sel.title = l.name;
+    sel.onchange = () => { l.name = sel.value; presetDirty(); };
+    const tg = el('button', 'tg' + (l.on ? ' on' : '')); tg.title = 'Включить / выключить, не удаляя';
+    tg.onclick = () => { l.on = !l.on; renderLoras(); presetDirty(); };
+    const rng = el('input'); rng.type = 'range'; rng.min = -0.5; rng.max = 2; rng.step = 0.05; rng.value = l.weight;
+    const num = el('input'); num.type = 'number'; num.step = 0.05; num.value = l.weight;
+    const del = el('button', 'del', '×'); del.title = 'Убрать лору';
+    rng.oninput = () => { l.weight = +rng.value; num.value = l.weight; presetDirty(); };
+    num.onchange = () => { l.weight = +num.value || 0; rng.value = l.weight; presetDirty(); };
+    del.onclick = () => { S.loras.splice(i, 1); renderLoras(); presetDirty(); };
+    l1.append(tg, sel, del);
+    l2.append(rng, num);
+    row.append(l1, l2);
+    box.appendChild(row);
+  });
+}
+function presetDirty() { S.preset = ''; $('preset').value = ''; saveSoon(); }
+function fillPresets() {
+  const sel = $('preset'); sel.innerHTML = '';
+  const o0 = el('option', null, '— свои настройки —'); o0.value = ''; sel.appendChild(o0);
+  for (const p of PRESETS) { const o = el('option', null, p.name); o.value = p.id; sel.appendChild(o); }
+  sel.value = PRESETS.some(p => p.id === S.preset) ? S.preset : '';
+  $('presetDel').disabled = !PRESETS.some(p => p.id === sel.value && !p.builtin);
+}
+function applyPreset(id) {
+  const p = PRESETS.find(x => x.id === id); if (!p) return;
+  S.preset = id; S.model = p.model; S.loras = JSON.parse(JSON.stringify(p.loras || []));
+  fillModels(); renderLoras(); fillPresets(); saveSoon();
+}
+function ask(title, value) {
+  return new Promise(res => {
+    $('dlgTitle').textContent = title; $('dlgInput').value = value || ''; $('dlg').hidden = false; $('dlgInput').focus(); $('dlgInput').select();
+    const done = v => { $('dlg').hidden = true; $('dlgYes').onclick = $('dlgNo').onclick = $('dlgInput').onkeydown = null; res(v); };
+    $('dlgYes').onclick = () => done($('dlgInput').value.trim());
+    $('dlgNo').onclick = () => done(null);
+    $('dlgInput').onkeydown = e => { if (e.key === 'Enter') done($('dlgInput').value.trim()); if (e.key === 'Escape') done(null); };
+  });
+}
+async function savePreset() {
+  const auto = short(S.model).replace(/_.*$/, '') + (S.loras.filter(l => l.on).map(l => ' + ' + short(l.name).split(/[-_]/)[0] + ' ' + l.weight).join(''));
+  const name = await ask('Название пресета', auto); if (!name) return;
+  const id = 'p' + Date.now().toString(36);
+  PRESETS.push({ id, name, model: S.model, loras: JSON.parse(JSON.stringify(S.loras)) });
+  await api('/krea/api/presets', PRESETS.filter(p => !p.builtin));
+  S.preset = id; fillPresets(); saveSoon(); toast('Пресет сохранён: ' + name);
+}
+async function delPreset() {
+  const p = PRESETS.find(x => x.id === $('preset').value); if (!p || p.builtin) return;
+  PRESETS = PRESETS.filter(x => x !== p);
+  await api('/krea/api/presets', PRESETS.filter(x => !x.builtin));
+  S.preset = ''; fillPresets(); saveSoon(); toast('Пресет удалён: ' + p.name);
+}
+
+/* ---------------------------------------------------------------- реф */
+async function upload(blob, name) {
+  const fd = new FormData();
+  fd.append('image', blob, name || ('ref_' + Date.now() + '.png'));
+  fd.append('overwrite', 'false');
+  const r = await fetch('/upload/image', { method: 'POST', body: fd });
+  if (!r.ok) throw new Error('не загрузилась картинка');
+  const d = await r.json();
+  return d.subfolder ? d.subfolder + '/' + d.name : d.name;
+}
+function imgSize(url) {
+  return new Promise(res => { const i = new Image(); i.onload = () => res([i.naturalWidth, i.naturalHeight]); i.onerror = () => res([0, 0]); i.src = url; });
+}
+async function setRef(blob, fname) {
+  if (!blob || !/^image\//.test(blob.type || 'image/')) return;
+  try {
+    $('refTxt').textContent = 'Загружаю…';
+    const name = await upload(blob, fname);
+    const url = '/view?' + new URLSearchParams({ filename: name.split('/').pop(), subfolder: name.includes('/') ? name.split('/')[0] : '', type: 'input' });
+    const [w, h] = await imgSize(url);
+    S.ref = { name, w, h, url };
+    if (S.format !== 'ref') { S.format = 'ref'; segSet('format', 'ref'); }
+    renderRef(); saveSoon();
+  } catch (e) { toast('Реф не загрузился: ' + e.message); renderRef(); }
+}
+function renderRef() {
+  const has = !!S.ref;
+  $('refImg').hidden = !has; $('refClear').hidden = !has; $('refTxt').hidden = has; $('refOpts').hidden = !has;
+  $('refTxt').textContent = 'Перетащи картинку, вставь Ctrl+V или кликни';
+  if (has) $('refImg').src = S.ref.url;
+  $('fmtRef').disabled = !has;
+  if (!has && S.format === 'ref') { S.format = '3:4'; segSet('format', '3:4'); }
+  segSet('control', S.control);
+  $('strength').value = S.strength; $('strengthOut').textContent = (+S.strength).toFixed(2);
+  sizeHint();
+}
+function dropZone(zone, onImage) {
+  zone.addEventListener('dragover', e => { e.preventDefault(); zone.classList.add('over'); });
+  zone.addEventListener('dragleave', () => zone.classList.remove('over'));
+  zone.addEventListener('drop', async e => {
+    e.preventDefault(); zone.classList.remove('over');
+    const f = [...(e.dataTransfer.files || [])].find(x => /^image\//.test(x.type));
+    if (f) return onImage(f, f.name);
+    const url = e.dataTransfer.getData('text/uri-list') || e.dataTransfer.getData('text/plain');
+    if (url && /^\/view\?|^https?:\/\/127\.0\.0\.1/.test(url)) {
+      const b = await (await fetch(url)).blob(); onImage(b, 'from_gallery.png');
+    }
+  });
+}
+
+/* ---------------------------------------------------------------- размер */
+function curSize() {
+  let f = S.format;
+  if (f === 'ref' && S.ref && S.ref.w) {
+    const r = S.ref.w / S.ref.h;
+    f = Object.keys(FMT).reduce((a, b) => Math.abs(FMT[b][0] / FMT[b][1] - r) < Math.abs(FMT[a][0] / FMT[a][1] - r) ? b : a);
+  }
+  let [w, h] = FMT[f] || FMT['3:4'];
+  if (S.quality === '1k') { w /= 2; h /= 2; }
+  return [w, h, f];
+}
+function sizeHint() {
+  const [w, h, f] = curSize();
+  const per = isTurbo(S.model) ? (S.ref ? 40 : 30) : 270;
+  const k = S.quality === '1k' ? 0.35 : 1;
+  const n = S.mode === 'compare' ? cmpWeights().length * S.cmp.seeds : S.count;
+  const sec = Math.round(per * k * n);
+  $('sizeHint').textContent = `${w}×${h}${S.format === 'ref' ? ' (' + f + ' как у рефа)' : ''} · ${n} шт. ≈ ${sec < 90 ? sec + ' с' : Math.round(sec / 60) + ' мин'}`;
+}
+function cmpWeights() {
+  return String(S.cmp.weights || '').split(/[,;\s]+/).map(x => parseFloat(x.replace(',', '.'))).filter(x => !isNaN(x)).slice(0, 10);
+}
+
+/* ---------------------------------------------------------------- заказ */
+function orderBody(extra = {}) {
+  S.prompt = $('prompt').value;
+  const b = {
+    kind: 'draw', client_id: CID, prompt: S.prompt, model: S.model, loras: S.loras.filter(l => l.on && l.name),
+    preset: S.preset, format: S.format, quality: S.quality, count: S.count,
+    seed: S.seed === '' ? null : +S.seed, steps: S.steps === '' ? null : +S.steps, cfg: S.cfg === '' ? null : +S.cfg,
+    negative: S.negative || null,
+    ref: S.ref && isTurbo(S.model) ? S.ref.name : '', control: S.control, strength: +S.strength,
+  };
+  if (S.mode === 'compare') b.compare = { lora: S.cmp.lora, weights: cmpWeights(), seeds: S.cmp.seeds };
+  return Object.assign(b, extra);
+}
+async function submit(body) {
+  if (!body.prompt.trim()) { toast('Напиши промпт — или опиши картинку кнопкой ✦'); $('prompt').focus(); return; }
+  if (body.compare && !body.compare.weights.length) { toast('Впиши веса для сравнения, например: 0, 0.5, 1'); return; }
+  $('go').disabled = true;
+  try {
+    const r = await api('/krea/api/queue', body);
+    const meta = { prompt: body.prompt, model: body.model, loras: body.loras, w: r.w, h: r.h, format: r.format, ref: body.ref,
+                   control: body.control, strength: body.strength, compare: !!body.compare, quality: body.quality };
+    const g = makeGroup(meta, true);
+    r.ids.forEach((id, i) => {
+      const cell = waitCell(g, r.w, r.h, body.compare ? cmpLabel(body.compare, i) : '');
+      jobs.set(id, { kind: 'draw', cell, meta: Object.assign({}, meta, { label: cell.dataset.label }) });
+    });
+    if (body.compare) g.querySelector('.grid').classList.add('cmpRow'), g.querySelector('.grid').style.setProperty('--cols', body.compare.weights.length), addSheetBtn(g);
+    $('results').prepend(g);
+    pollQueue();
+  } catch (e) { toast('Не получилось: ' + e.message, 6000); }
+  finally { $('go').disabled = false; }
+}
+function cmpLabel(c, i) { const w = c.weights[i % c.weights.length]; return short(c.lora).split(/[-_]/)[0].slice(0, 18) + ' ' + w; }
+
+/* ---------------------------------------------------------------- описать картинку */
+async function describe(imageName, btn) {
+  const old = btn && btn.textContent;
+  if (btn) { btn.disabled = true; btn.textContent = 'Смотрю на картинку…'; }
+  try {
+    const r = await api('/krea/api/queue', { kind: 'describe', client_id: CID, image: imageName });
+    const text = await new Promise((resolve, reject) => {
+      jobs.set(r.ids[0], { kind: 'describe', resolve, reject });
+      setTimeout(() => reject(new Error('слишком долго')), 300000);
+    });
+    const ta = $('prompt'); ta.focus(); ta.select();
+    if (!document.execCommand('insertText', false, text)) ta.value = text;
+    saveSoon();
+    toast('Промпт по картинке готов. Прежний — Ctrl+Z.');
+  } catch (e) { toast('Не описала: ' + e.message, 6000); }
+  finally { if (btn) { btn.disabled = false; btn.textContent = old; } }
+}
+async function describeBlob(blob, name) {
+  try { describe(await upload(blob, name || 'describe.png'), $('describeAny')); } catch (e) { toast(e.message); }
+}
+
+/* ---------------------------------------------------------------- картинки */
+function chipsFor(m) {
+  const c = [];
+  if (m.model) c.push(short(m.model).replace(/_bf16|_fp8_scaled/g, ''));
+  for (const l of m.loras || []) c.push(short(l.name).slice(0, 22) + ' ' + l.weight);
+  if (m.w) c.push(m.w + '×' + m.h);
+  if (m.ref) c.push('реф: ' + ({ depth: 'глубина', pose: 'скелет', both: 'обе' }[m.control] || m.control) + ' ' + (+m.strength).toFixed(2));
+  return c;
+}
+function makeGroup(m, fresh) {
+  const g = el('div', 'group');
+  const head = el('div', 'ghead');
+  const left = el('div');
+  left.appendChild(el('div', 'gprompt', m.prompt || ''));
+  const chips = el('div', 'chips');
+  for (const c of chipsFor(m)) chips.appendChild(el('span', 'chip', c));
+  left.appendChild(chips);
+  left.firstChild.title = 'Клик — вставить этот промпт';
+  left.firstChild.onclick = () => { $('prompt').value = m.prompt || ''; saveSoon(); toast('Промпт вставлен'); };
+  const btns = el('div', 'gbtns');
+  const reuse = el('button', 'mini', 'Взять настройки');
+  reuse.title = 'Промпт, модель, лоры, формат — как у этой пачки';
+  reuse.onclick = () => takeSettings(m);
+  const again = el('button', 'mini', 'Ещё раз');
+  again.title = 'Нарисовать столько же с новыми сидами';
+  again.onclick = () => submit(orderBody({ prompt: m.prompt || '', model: m.model || S.model, loras: m.loras || [], seed: null,
+    ref: m.ref || '', control: m.control || 'depth', strength: m.strength != null ? m.strength : 1,
+    format: m.format || S.format, quality: m.quality || S.quality, count: Math.max(1, g.querySelectorAll('.cell').length) , compare: undefined }));
+  if (!m.compare) btns.append(again);
+  btns.append(reuse);
+  head.append(left, btns);
+  g.appendChild(head);
+  g.appendChild(el('div', 'grid'));
+  g.style.setProperty('--ar', `${m.w || 3}/${m.h || 4}`);
+  if (fresh) g.classList.add('fresh');
+  return g;
+}
+function waitCell(g, w, h, label) {
+  const c = el('div', 'cell wait', 'в очереди…');
+  c.dataset.label = label || '';
+  c.appendChild(el('i', 'bar'));
+  g.querySelector('.grid').appendChild(c);
+  return c;
+}
+function fillCell(c, im, meta) {
+  c.className = 'cell'; c.textContent = '';
+  const img = el('img'); img.src = viewUrl(im); img.loading = 'lazy'; img.draggable = true;
+  c.appendChild(img);
+  if (meta && meta.label) c.appendChild(el('div', 'lab', meta.label));
+  c._im = im; c._meta = meta || {};
+  const acts = el('div', 'acts');
+  const mk = (t, title, fn) => { const b = el('button', null, t); b.title = title; b.onclick = e => { e.stopPropagation(); fn(); }; acts.appendChild(b); };
+  mk('⧉', 'Копировать (потом Ctrl+V в Проявку)', () => copyCell(c));
+  mk('◎', 'Взять рефом на позу', () => asRef(c));
+  mk('📁', 'Показать в папке', () => api('/krea/api/open', { subfolder: im.subfolder, filename: im.filename }).catch(e => toast(e.message)));
+  c.appendChild(acts);
+  c.onclick = () => openViewer(c);
+  $('emptyState').hidden = true;
+}
+function addSheetBtn(g) {
+  const b = el('button', 'mini', 'Сохранить листом');
+  b.title = 'Склеить сравнение в одну картинку с подписями';
+  b.onclick = async () => {
+    const cells = [...g.querySelectorAll('.cell')].filter(c => c._im);
+    if (!cells.length) return toast('Ещё ничего не готово');
+    const cols = parseInt(getComputedStyle(g.querySelector('.grid')).getPropertyValue('--cols')) || cells.length;
+    try {
+      await api('/krea/api/sheet', { cols, title: (cells[0]._meta.prompt || '').slice(0, 140),
+        items: cells.map(c => ({ subfolder: c._im.subfolder, filename: c._im.filename, label: c._meta.label || '' })) });
+      toast('Лист сохранён и открыт в папке');
+    } catch (e) { toast('Не склеилось: ' + e.message); }
+  };
+  g.querySelector('.gbtns').prepend(b);
+}
+function takeSettings(m) {
+  if (m.prompt) $('prompt').value = m.prompt;
+  if (m.model) S.model = m.model;
+  if (m.loras) S.loras = m.loras.map(l => ({ name: l.name, weight: l.weight, on: true }));
+  if (m.format && FMT[m.format]) { S.format = m.format; segSet('format', m.format); }
+  if (m.quality) { S.quality = m.quality; segSet('quality', m.quality); }
+  if (m.control) S.control = m.control;
+  if (m.strength != null) S.strength = m.strength;
+  S.preset = '';
+  fillModels(); renderLoras(); fillPresets(); renderRef(); saveSoon();
+  toast('Настройки взяты' + (m.seed ? ' (сид ' + m.seed + ' — впиши, если нужен тот же)' : ''));
+}
+
+/* --- история с диска --- */
+let HIST = [], histShown = 0;
+async function loadGallery() {
+  try {
+    const list = await api('/krea/api/gallery?limit=400');
+    const groups = new Map();
+    for (const it of list) {
+      const key = (it.meta && it.meta.group) || (it.subfolder + '/' + it.filename.split('_').slice(0, 2).join('_'));
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(it);
+    }
+    HIST = [...groups.values()];
+    histShown = 0; showMoreHist();
+  } catch (e) { /* истории может не быть */ }
+}
+function showMoreHist() {
+  const part = HIST.slice(histShown, histShown + 12);
+  for (const items of part) {
+    items.sort((a, b) => ((a.meta || {}).index || 0) - ((b.meta || {}).index || 0));
+    const m = Object.assign({}, items[0].meta || {});
+    const g = makeGroup(m, false);
+    for (const it of items) { const c = el('div', 'cell'); g.querySelector('.grid').appendChild(c); fillCell(c, it, it.meta); }
+    if (m.compare) {
+      const cols = new Set(items.map(i => (i.meta || {}).label)).size;
+      g.querySelector('.grid').classList.add('cmpRow'); g.querySelector('.grid').style.setProperty('--cols', cols); addSheetBtn(g);
+    }
+    $('results').appendChild(g);
+  }
+  histShown += part.length;
+  $('emptyState').hidden = !!document.querySelector('.group');
+  $('moreHist').hidden = histShown >= HIST.length;
+}
+
+/* ---------------------------------------------------------------- очередь */
+async function pollQueue() {
+  let q;
+  try { q = await api('/queue'); } catch (e) { return; }
+  const items = [...(q.queue_running || []).map(x => [x, true]), ...(q.queue_pending || []).sort((a, b) => a[0] - b[0]).map(x => [x, false])];
+  const box = $('qList'); box.innerHTML = '';
+  $('qStrip').hidden = items.length === 0;
+  $('qTitle').textContent = `Очередь · ${items.length}`;
+  running = null;
+  for (const [it, run] of items) {
+    const pid = it[1], ex = it[3] || {}, tag = ex.krea_studio || {};
+    if (run) running = pid;
+    const d = el('div', 'qi' + (run ? ' run' : ''));
+    const title = tag.kind === 'describe' ? '✦ описать картинку' : (tag.prompt || (ex.client_id || '').includes('krea-studio') ? (tag.prompt || 'рисунок') : 'заказ из ящика (Claude)');
+    d.appendChild(el('div', 't', title));
+    const sub = tag.total ? `${(tag.index || 0) + 1} из ${tag.total}${tag.label ? ' · ' + tag.label : ''}` : '';
+    d.appendChild(el('div', 's', (run ? 'рисует' : 'ждёт') + (sub ? ' · ' + sub : '')));
+    if (run) {
+      const m = el('div', 'meter'), b = el('i'); m.appendChild(b); d.appendChild(m);
+      const p = progress[pid]; b.style.width = p ? Math.round(100 * p[0] / p[1]) + '%' : '0%';
+      d.dataset.pid = pid;
+    }
+    const x = el('button', 'x', '×'); x.title = run ? 'Остановить' : 'Убрать из очереди';
+    x.onclick = () => cancel(pid, run);
+    d.appendChild(x);
+    box.appendChild(d);
+  }
+  const busy = items.length > 0;
+  $('engine').textContent = busy ? `рисует… в очереди ${items.length}` : 'готова';
+  $('engine').classList.toggle('busy', busy);
+  for (const [id, j] of jobs) {
+    if (j.cell && !items.some(([it]) => it[1] === id) && !j.checked) { j.checked = true; checkHistory(id); }
+  }
+}
+async function cancel(pid, run) {
+  try {
+    if (run) await api('/interrupt', { prompt_id: pid });
+    else await api('/queue', { delete: [pid] });
+    const j = jobs.get(pid);
+    if (j && j.cell) { j.cell.className = 'cell err'; j.cell.textContent = 'отменено'; jobs.delete(pid); }
+  } catch (e) { toast(e.message); }
+  pollQueue();
+}
+async function stopAll() {
+  try { await api('/queue', { clear: true }); await api('/interrupt', {}); } catch (e) { /* */ }
+  for (const [id, j] of jobs) if (j.cell) { j.cell.className = 'cell err'; j.cell.textContent = 'отменено'; jobs.delete(id); }
+  pollQueue();
+}
+async function checkHistory(id) {
+  // запасной путь, если сообщение по ws потерялось
+  await new Promise(r => setTimeout(r, 1500));
+  const j = jobs.get(id); if (!j) return;
+  try {
+    const h = await api('/history/' + id);
+    const rec = h[id]; if (!rec) { j.checked = false; return; }
+    finish(id, rec.outputs || {}, rec.status && rec.status.status_str === 'error' ? 'ошибка' : null);
+  } catch (e) { j.checked = false; }
+}
+function finish(id, outputs, err) {
+  const j = jobs.get(id); if (!j) return;
+  if (j.kind === 'describe') {
+    const t = Object.values(outputs).map(o => o.text && o.text[0]).find(Boolean);
+    if (t) j.resolve(String(t).trim()); else if (err) j.reject(new Error(err)); else return;
+    jobs.delete(id); return;
+  }
+  const im = Object.values(outputs).flatMap(o => o.images || []).find(i => i.type === 'output');
+  if (im) fillCell(j.cell, im, j.meta);
+  else if (err) { j.cell.className = 'cell err'; j.cell.textContent = err; }
+  else return;
+  jobs.delete(id);
+}
+
+/* ---------------------------------------------------------------- живые события */
+function connectWs() {
+  const ws = new WebSocket(`ws://${location.host}/ws?clientId=${CID}`);
+  ws.onmessage = ev => {
+    if (typeof ev.data !== 'string') return;
+    let m; try { m = JSON.parse(ev.data); } catch (e) { return; }
+    const d = m.data || {};
+    if (m.type === 'progress' && d.prompt_id) {
+      progress[d.prompt_id] = [d.value, d.max];
+      const j = jobs.get(d.prompt_id);
+      if (j && j.cell) { j.cell.firstChild.textContent = `рисую ${d.value}/${d.max}`; const b = j.cell.querySelector('.bar'); if (b) b.style.width = Math.round(100 * d.value / d.max) + '%'; }
+      const q = document.querySelector(`.qi[data-pid="${d.prompt_id}"] .meter i`); if (q) q.style.width = Math.round(100 * d.value / d.max) + '%';
+    } else if (m.type === 'execution_start') {
+      const j = jobs.get(d.prompt_id); if (j && j.cell) j.cell.firstChild.textContent = 'загружаю модель…';
+      pollQueue();
+    } else if (m.type === 'executed' && d.prompt_id) {
+      finish(d.prompt_id, { [d.node]: d.output || {} });
+    } else if (m.type === 'execution_error') {
+      finish(d.prompt_id, {}, (d.exception_message || 'ошибка').slice(0, 160));
+      toast('Ошибка: ' + (d.exception_message || '').slice(0, 200), 8000);
+    } else if (m.type === 'execution_interrupted') {
+      const j = jobs.get(d.prompt_id); if (j && j.cell) { j.cell.className = 'cell err'; j.cell.textContent = 'остановлено'; jobs.delete(d.prompt_id); }
+    } else if (m.type === 'status') {
+      pollQueue();
+    }
+  };
+  ws.onclose = () => setTimeout(connectWs, 2000);
+}
+
+/* ---------------------------------------------------------------- просмотр */
+let vCells = [], vIdx = 0;
+function openViewer(c) {
+  vCells = [...document.querySelectorAll('.cell')].filter(x => x._im);
+  vIdx = vCells.indexOf(c); showV(); $('viewer').hidden = false;
+}
+function showV() {
+  const c = vCells[vIdx]; if (!c) return;
+  $('vImg').src = viewUrl(c._im);
+  const m = c._meta || {};
+  const bits = [];
+  if (m.label) bits.push(m.label);
+  if (m.seed) bits.push('сид ' + m.seed);
+  bits.push(...chipsFor(m));
+  $('vInfo').textContent = bits.join(' · ') + (m.prompt ? '\n' + m.prompt : '');
+}
+function vStep(d) { if (!vCells.length) return; vIdx = (vIdx + d + vCells.length) % vCells.length; showV(); }
+async function vCopy() { return copyCell(vCells[vIdx]); }
+async function asRef(c) {
+  const b = await (await fetch(viewUrl(c._im))).blob();
+  await setRef(b, 'ref_from_' + c._im.filename); toast('Взяла рефом на позу');
+}
+async function copyCell(c) {
+  try {
+    const b = await (await fetch(viewUrl(c._im))).blob();
+    await navigator.clipboard.write([new ClipboardItem({ [b.type || 'image/png']: b })]);
+    toast('Скопировано — вставляй в Проявку Ctrl+V');
+  } catch (e) { toast('Не скопировалось: ' + e.message); }
+}
+
+/* ---------------------------------------------------------------- старт */
+async function init() {
+  try {
+    INFO = await api('/krea/api/info');
+    PRESETS = await api('/krea/api/presets');
+    const saved = await api('/krea/api/settings');
+    S = Object.assign(JSON.parse(JSON.stringify(DEF)), saved || {});
+    S.cmp = Object.assign({}, DEF.cmp, S.cmp || {});
+  } catch (e) { $('offline').hidden = false; setTimeout(init, 3000); return; }
+  if (!INFO.models.includes(S.model) && INFO.models.length) S.model = INFO.models.find(isTurbo) || INFO.models[0];
+  $('prompt').value = S.prompt || '';
+  fillModels(); renderLoras(); fillPresets(); renderRef();
+  segSet('format', S.format); segSet('quality', S.quality); segSet('mode', S.mode); segSet('cmpSeeds', S.cmp.seeds);
+  $('count').textContent = S.count; $('seed').value = S.seed; $('steps').value = S.steps; $('cfg').value = S.cfg; $('negative').value = S.negative;
+  $('cmpWeights').value = S.cmp.weights; loraOptions($('cmpLora'), S.cmp.lora);
+  modeUi();
+  $('thumb').value = S.thumb || 210; document.documentElement.style.setProperty('--thumb', (S.thumb || 210) + 'px');
+  if (!INFO.has_describe) { $('describeRef').hidden = $('describeAny').hidden = true; }
+  pollGpu(); setInterval(pollGpu, 1000);
+  pollQueue(); setInterval(pollQueue, 2500);
+  connectWs(); loadGallery();
+  if (INFO.version) $('engine').title = 'Версия студии ' + INFO.version.version;
+  checkUpdate(); setInterval(checkUpdate, 3 * 3600 * 1000);
+}
+
+/* ---------------------------------------------------------------- обновление */
+let UPD = null, restarting = false;
+async function checkUpdate() {
+  try {
+    const u = await api('/krea/api/update/check');
+    UPD = u;
+    $('updBtn').hidden = !u.available;
+    if (u.available) $('updBtn').title = `Версия ${u.latest.version}: ${u.latest.notes || ''}`;
+  } catch (e) { /* нет сети — не страшно */ }
+}
+async function doUpdate() {
+  if (!UPD || !UPD.available) return;
+  if (running) return toast('Сейчас рисует — обнови, когда очередь закончится');
+  $('updBtn').disabled = true; $('updBtn').textContent = 'Обновляю…';
+  try {
+    const r = await api('/krea/api/update/apply', {});
+    if (!r.ok) throw new Error(r.error || 'не вышло');
+    if (r.restart) {
+      restarting = true;
+      $('offTitle').textContent = 'Перезапускаю Krea…';
+      $('offText').textContent = 'Обновление ' + ((r.version || {}).version || '') + ' ставится. Окно оживёт само, это до минуты.';
+      $('offline').hidden = false;
+      await api('/krea/api/restart', {});
+      await new Promise(res => setTimeout(res, 6000));
+      for (let i = 0; i < 120; i++) {
+        try { await api('/krea/api/info'); location.reload(); return; } catch (e) { await new Promise(res => setTimeout(res, 2000)); }
+      }
+      $('offTitle').textContent = 'Krea не поднялась';
+      $('offText').textContent = 'Запусти ярлык «Krea студия» ещё раз.';
+    } else {
+      location.reload();
+    }
+  } catch (e) {
+    toast('Обновление не встало: ' + e.message, 8000);
+    $('updBtn').disabled = false; $('updBtn').textContent = '⬆ Обновить';
+  }
+}
+function modeUi() {
+  $('cmpBox').hidden = S.mode !== 'compare';
+  $('go').textContent = S.mode === 'compare' ? 'Сравнить' : 'Нарисовать';
+  $('countBox').hidden = S.mode === 'compare';
+  sizeHint();
+}
+
+$('model').onchange = () => { S.model = $('model').value; presetDirty(); modelHint(); };
+$('preset').onchange = () => { if ($('preset').value) applyPreset($('preset').value); else fillPresets(); };
+$('presetSave').onclick = savePreset;
+$('presetDel').onclick = delPreset;
+$('loraAdd').onclick = () => {
+  if (S.loras.length >= 5) return toast('Больше пяти лор — уже каша');
+  const free = INFO.loras.find(l => !S.loras.some(x => x.name === l)) || INFO.loras[0] || '';
+  S.loras.push({ name: free, weight: 0.8, on: true }); renderLoras(); presetDirty();
+};
+segOn('control', v => { S.control = v; });
+$('strength').oninput = () => { S.strength = +$('strength').value; $('strengthOut').textContent = S.strength.toFixed(2); saveSoon(); };
+segOn('format', v => { S.format = v; sizeHint(); });
+segOn('quality', v => { S.quality = v; sizeHint(); });
+segOn('mode', v => { S.mode = v; modeUi(); });
+segOn('cmpSeeds', v => { S.cmp.seeds = +v; sizeHint(); });
+$('cmpLora').onchange = () => { S.cmp.lora = $('cmpLora').value; saveSoon(); };
+$('cmpWeights').oninput = () => { S.cmp.weights = $('cmpWeights').value; sizeHint(); saveSoon(); };
+$('cntMinus').onclick = () => { S.count = Math.max(1, S.count - 1); $('count').textContent = S.count; sizeHint(); saveSoon(); };
+$('cntPlus').onclick = () => { S.count = Math.min(8, S.count + 1); $('count').textContent = S.count; sizeHint(); saveSoon(); };
+$('seed').oninput = () => { S.seed = $('seed').value.replace(/\D/g, ''); $('seed').value = S.seed; saveSoon(); };
+$('seedRnd').onclick = () => { S.seed = ''; $('seed').value = ''; saveSoon(); };
+$('steps').oninput = () => { S.steps = $('steps').value.replace(/\D/g, ''); saveSoon(); };
+$('cfg').oninput = () => { S.cfg = $('cfg').value.replace(',', '.'); saveSoon(); };
+$('negative').oninput = () => { S.negative = $('negative').value; saveSoon(); };
+$('prompt').oninput = saveSoon;
+$('prompt').onkeydown = e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); $('go').click(); } };
+$('go').onclick = () => submit(orderBody());
+
+$('refDrop').onclick = () => $('refFile').click();
+$('refDrop').onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('refFile').click(); } };
+$('refFile').onchange = () => { const f = $('refFile').files[0]; if (f) setRef(f, f.name); $('refFile').value = ''; };
+$('refClear').onclick = e => { e.stopPropagation(); S.ref = null; renderRef(); saveSoon(); };
+dropZone($('refDrop'), setRef);
+dropZone($('promptBox'), describeBlob);
+$('describeRef').onclick = () => S.ref && describe(S.ref.name, $('describeRef'));
+$('describeAny').onclick = () => $('anyFile').click();
+$('anyFile').onchange = () => { const f = $('anyFile').files[0]; if (f) describeBlob(f, f.name); $('anyFile').value = ''; };
+document.addEventListener('paste', e => {
+  if (e.target === $('prompt') || e.target.tagName === 'INPUT') {
+    const hasImg = [...(e.clipboardData.items || [])].some(i => i.type.startsWith('image/'));
+    if (!hasImg) return;
+  }
+  const it = [...(e.clipboardData.items || [])].find(i => i.type.startsWith('image/'));
+  if (it) { e.preventDefault(); setRef(it.getAsFile(), 'paste_' + Date.now() + '.png'); }
+});
+
+$('stopAll').onclick = stopAll;
+$('updBtn').onclick = doUpdate;
+$('thumb').oninput = () => { S.thumb = +$('thumb').value; document.documentElement.style.setProperty('--thumb', S.thumb + 'px'); saveSoon(); };
+$('openRoot').onclick = () => api('/krea/api/open', { folder: 'root' }).catch(e => toast(e.message));
+$('moreHist').onclick = showMoreHist;
+
+$('vClose').onclick = () => { $('viewer').hidden = true; };
+$('vPrev').onclick = () => vStep(-1);
+$('vNext').onclick = () => vStep(1);
+$('vCopy').onclick = vCopy;
+$('vFolder').onclick = () => { const c = vCells[vIdx]; api('/krea/api/open', { subfolder: c._im.subfolder, filename: c._im.filename }).catch(e => toast(e.message)); };
+$('vTake').onclick = () => { takeSettings(vCells[vIdx]._meta || {}); $('viewer').hidden = true; };
+$('vAsRef').onclick = async () => { await asRef(vCells[vIdx]); $('viewer').hidden = true; };
+$('vMore').onclick = () => {
+  const m = vCells[vIdx]._meta || {};
+  const b = orderBody({ prompt: m.prompt || $('prompt').value, model: m.model || S.model, loras: m.loras || S.loras.filter(l => l.on),
+                        count: 4, seed: null, ref: m.ref || '', control: m.control || S.control, strength: m.strength != null ? m.strength : S.strength,
+                        format: m.format || S.format, quality: m.quality || S.quality });
+  delete b.compare;
+  $('viewer').hidden = true; submit(b);
+};
+document.addEventListener('keydown', e => {
+  if ($('viewer').hidden) return;
+  if (e.key === 'Escape') $('viewer').hidden = true;
+  if (e.key === 'ArrowLeft') vStep(-1);
+  if (e.key === 'ArrowRight') vStep(1);
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c') { e.preventDefault(); vCopy(); }
+});
+$('viewer').addEventListener('click', e => { if (e.target.id === 'viewer') $('viewer').hidden = true; });
+
+init();
