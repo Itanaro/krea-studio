@@ -29,7 +29,7 @@
     </div>
     <div class="gx"><span id="gpuName">—</span><span id="gpuTemp"></span></div>
   </div>
-  <button class="btn" id="updBtn" hidden title="Вышла новая версия студии">⬆ Обновить</button>
+  <button class="btn upd" id="updBtn" hidden title="Вышла новая версия студии">⬆ Обновить</button>
   <button class="btn ghost" id="logBtn" title="Что сейчас делает Krea, ошибки">📜 Журнал</button>
   <button class="btn ghost" id="clearAll" title="Убрать все картинки студии в Корзину Windows">🧹 Очистить</button>
   <button class="btn ghost" id="openRoot" title="Папка со всеми картинками студии">📁 Папка</button>
@@ -119,7 +119,7 @@
       <textarea id="prompt" rows="3" placeholder="Кто → что делает → где → откуда свет и какого цвета → настроение. По-английски. Можно бросить сюда картинку — напишу промпт по ней."></textarea>
 
       <div class="cmp" id="cmpBox" hidden>
-        <span class="k">Лора</span><select id="cmpLora"></select>
+        <span class="k">Лоры</span><div class="cmpLoras" id="cmpLoras"></div><button class="mini" id="cmpAdd" title="Ещё одна лора в сравнение (до 4) — каждая своим рядом">＋ лора</button>
         <span class="k">Веса</span><input id="cmpWeights" value="0, 0.3, 0.6, 0.9, 1.2" title="Через запятую">
         <span class="k">Сидов</span>
         <div class="seg" id="cmpSeeds"><button data-v="1" class="on">1</button><button data-v="2">2</button><button data-v="3">3</button></div>
