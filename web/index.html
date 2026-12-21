@@ -31,6 +31,7 @@
   </div>
   <button class="btn" id="updBtn" hidden title="Вышла новая версия студии">⬆ Обновить</button>
   <button class="btn ghost" id="logBtn" title="Что сейчас делает Krea, ошибки">📜 Журнал</button>
+  <button class="btn ghost" id="clearAll" title="Убрать все картинки студии в Корзину Windows">🧹 Очистить</button>
   <button class="btn ghost" id="openRoot" title="Папка со всеми картинками студии">📁 Папка</button>
 </header>
 
@@ -100,6 +101,21 @@
     </div>
 
     <div class="prompt card" id="promptBox">
+      <div class="ptop">
+        <span class="k">Промпт</span>
+        <span class="hbtns">
+          <button class="mini" id="libBtn" title="Сохранённые промпты: вставить, сохранить текущий">📚 Библиотека</button>
+          <button class="mini" id="promptClear" title="Стереть промпт (Ctrl+Z вернёт)">✕ Стереть</button>
+        </span>
+      </div>
+      <div class="lib card" id="libPanel" hidden>
+        <div class="line">
+          <input id="libSearch" placeholder="Поиск по названию и тексту">
+          <button class="btn" id="libSave" title="Сохранить то, что сейчас в поле промпта">＋ Сохранить текущий</button>
+        </div>
+        <div class="libList" id="libList"></div>
+        <div class="hint" id="libEmpty">Пока пусто. Напиши промпт и нажми «＋ Сохранить текущий».</div>
+      </div>
       <textarea id="prompt" rows="3" placeholder="Кто → что делает → где → откуда свет и какого цвета → настроение. По-английски. Можно бросить сюда картинку — напишу промпт по ней."></textarea>
 
       <div class="cmp" id="cmpBox" hidden>
@@ -167,6 +183,7 @@
       <button class="btn ghost" id="vAsRef">Взять рефом</button>
       <button class="btn ghost" id="vTake">Взять настройки</button>
       <button class="btn ghost" id="vSeed" title="Рисовать дальше с этим сидом">🔒 Этот сид</button>
+      <button class="btn ghost" id="vDel" title="В Корзину Windows (Delete)">🗑 В корзину</button>
       <button class="btn" id="vMore">Ещё 4 таких</button>
     </div>
   </div>
@@ -175,6 +192,7 @@
 <div class="dlg" id="dlg" hidden>
   <div class="dlgBox card">
     <div class="h" id="dlgTitle"></div>
+    <p class="dlgText" id="dlgText" hidden></p>
     <input id="dlgInput">
     <div class="line end sp"><button class="btn ghost" id="dlgNo">Отмена</button><button class="btn" id="dlgYes">Сохранить</button></div>
   </div>

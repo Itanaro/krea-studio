@@ -36,6 +36,7 @@ HOME = os.path.dirname(os.path.dirname(os.path.abspath(folder_paths.base_path)))
 DATA = os.path.join(HOME, "krea-studio")
 PRESETS = os.path.join(DATA, "presets.json")
 SETTINGS = os.path.join(DATA, "settings.json")
+PROMPTS = os.path.join(DATA, "prompts.json")   # библиотека промптов
 OUT_SUB = "krea_studio"
 NOWIN = 0x08000000 if os.name == "nt" else 0
 REPO = "Itanaro/krea-studio"
@@ -477,6 +478,98 @@ async def _settings_get(request):
 async def _settings_set(request):
     _write_json(SETTINGS, await request.json())
     return web.json_response({"ok": True})
+
+
+@routes.get("/krea/api/prompts")
+async def _prompts_get(request):
+    return web.json_response(_read_json(PROMPTS, []), headers=NO_CACHE)
+
+
+@routes.post("/krea/api/prompts")
+async def _prompts_set(request):
+    data = await request.json()
+    items = [{"id": str(x.get("id") or uuid.uuid4().hex[:8]), "name": str(x.get("name") or "")[:120],
+              "text": str(x.get("text") or ""), "t": x.get("t") or int(time.time())}
+             for x in (data if isinstance(data, list) else []) if isinstance(x, dict) and x.get("text")]
+    _write_json(PROMPTS, items)
+    return web.json_response({"ok": True, "count": len(items)})
+
+
+def _recycle(paths):
+    """В Корзину Windows (можно вернуть). Не Windows — в output/krea_studio/.trash."""
+    paths = [os.path.abspath(p) for p in paths if os.path.isfile(p)]
+    if not paths:
+        return 0
+    if os.name == "nt":
+        import ctypes
+        from ctypes import wintypes
+
+        class SHFILEOPSTRUCTW(ctypes.Structure):
+            _fields_ = [("hwnd", wintypes.HWND), ("wFunc", wintypes.UINT), ("pFrom", ctypes.c_void_p),
+                        ("pTo", ctypes.c_void_p), ("fFlags", ctypes.c_uint16), ("fAnyOperationsAborted", wintypes.BOOL),
+                        ("hNameMappings", ctypes.c_void_p), ("lpszProgressTitle", ctypes.c_void_p)]
+        done = 0
+        for i in range(0, len(paths), 200):   # пачками: длинная строка путей — без сюрпризов
+            part = paths[i:i + 200]
+            src = "\0".join(part) + "\0\0"
+            buf = ctypes.create_unicode_buffer(src, len(src))
+            # FO_DELETE=3; ALLOWUNDO 0x40 | NOCONFIRMATION 0x10 | SILENT 0x4 | NOERRORUI 0x400 | WANTNUKEWARNING 0x4000
+            op = SHFILEOPSTRUCTW(None, 3, ctypes.cast(buf, ctypes.c_void_p), None, 0x40 | 0x10 | 0x4 | 0x400 | 0x4000, False, None, None)
+            if ctypes.windll.shell32.SHFileOperationW(ctypes.byref(op)) == 0 and not op.fAnyOperationsAborted:
+                done += len(part)
+            else:
+                done += sum(1 for x in part if not os.path.exists(x))
+        return done
+    import shutil
+    trash = os.path.join(folder_paths.get_output_directory(), OUT_SUB, ".trash")
+    os.makedirs(trash, exist_ok=True)
+    for x in paths:
+        shutil.move(x, os.path.join(trash, os.path.basename(x)))
+    return len(paths)
+
+
+@routes.post("/krea/api/trash")
+async def _trash(request):
+    """Убрать картинки студии в Корзину: {items:[{subfolder, filename}]} или {all: true}.
+    Трогает только output/krea_studio (не другие картинки ComfyUI); превью удаляются следом."""
+    o = await request.json()
+    out = os.path.abspath(folder_paths.get_output_directory())
+    root = os.path.join(out, OUT_SUB)
+    thumbs = os.path.join(root, ".thumbs")
+
+    def run():
+        files = []
+        if o.get("all"):
+            for dp, dns, fns in os.walk(root):
+                dns[:] = [d for d in dns if not d.startswith(".")]
+                files += [os.path.join(dp, f) for f in fns if f.lower().endswith((".png", ".jpg", ".jpeg", ".webp"))]
+        else:
+            for it in o.get("items") or []:
+                p = _out_path(it.get("subfolder"), it.get("filename"))
+                if p.startswith(root + os.sep) and not p.startswith(thumbs + os.sep):
+                    files.append(p)
+        n = _recycle(files)
+        for p in files:   # превью — просто кэш
+            t = os.path.join(thumbs, os.path.relpath(p, out)) + ".jpg"
+            if not os.path.exists(p) and os.path.isfile(t):
+                try:
+                    os.remove(t)
+                except OSError:
+                    pass
+        for dp, dns, fns in sorted(os.walk(root), key=lambda x: -len(x[0])):   # пустые папки дней
+            if dp != root and not os.listdir(dp):
+                try:
+                    os.rmdir(dp)
+                except OSError:
+                    pass
+        return {"ok": True, "asked": len(files), "removed": n}
+    try:
+        res = await asyncio.get_running_loop().run_in_executor(None, run)
+    except web.HTTPException:
+        raise
+    except Exception as e:
+        return web.json_response({"error": str(e)}, status=500)
+    return web.json_response(res)
 
 
 @routes.post("/krea/api/queue")
