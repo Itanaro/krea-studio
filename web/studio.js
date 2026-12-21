@@ -33,6 +33,8 @@ function toast(msg, ms = 3500) {
 }
 const short = n => (n || '').replace(/\.safetensors$/i, '').split(/[\\/]/).pop();
 const viewUrl = im => '/view?' + new URLSearchParams({ filename: im.filename, subfolder: im.subfolder || '', type: im.type || 'output' });
+// превью 640 px вместо PNG 2K: история листается легко (полный размер — в просмотре, копировании и рефе)
+const thumbUrl = im => (im.type || 'output') === 'output' ? '/krea/api/thumb?' + new URLSearchParams({ filename: im.filename, subfolder: im.subfolder || '' }) : viewUrl(im);
 const isTurbo = m => /turbo|nova/i.test(m || '');
 function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
 let saveT;
@@ -50,6 +52,7 @@ function segOn(id, fn) {
 
 /* ---------------------------------------------------------------- видеокарта */
 async function pollGpu() {
+  if (document.hidden) return;   // окно свёрнуто — видеокарту не дёргаем
   try {
     const g = await api('/krea/api/gpu');
     offlineHits = 0; if (!restarting) $('offline').hidden = true;
@@ -78,9 +81,77 @@ function fillModels() {
 }
 function modelHint() {
   const t = isTurbo(S.model);
-  $('modelHint').textContent = t ? 'Быстрая (Turbo): ~25–40 с на кадр 2K.' : 'Медленная (RAW): ~4,5 мин на кадр 2K. По рефу не рисует.';
+  const m = perFrame(S.model, '2k', false, true);
+  const sp = m ? ` По замерам: ~${fmtSec(m)} на кадр 2K.` : '';
+  $('modelHint').textContent = t ? 'Быстрая (Turbo).' + (sp || ' ~30–60 с на кадр 2K.') : 'Медленная (RAW).' + (sp || ' ~4,5 мин на кадр 2K.') + ' По рефу не рисует.';
   $('refCard').classList.toggle('dim', !t);
+  fp8Ui();
   sizeHint();
+}
+const fmtSec = s => s < 90 ? Math.round(s) + ' с' : Math.round(s / 60) + ' мин';
+
+/* ---- быстрая копия fp8: модель вдвое меньше, целиком влезает в видеокарту ---- */
+let fp8Timer = null;
+function fp8Ui(st) {
+  const box = $('fp8Box'); if (!box) return;
+  const inf = (INFO.fp8 || {})[S.model] || {};
+  box.innerHTML = ''; box.hidden = true;
+  if (st && st.state === 'work') {
+    box.hidden = false;
+    box.append(el('div', 'k', `Делаю быструю копию… ${Math.round(st.pct || 0)} %` + (st.left > 5 ? ` · осталось ~${fmtSec(st.left)}` : '')));
+    const m = el('div', 'meter'), b = el('i'); b.style.width = (st.pct || 0) + '%'; m.appendChild(b); box.appendChild(m);
+    return;
+  }
+  if (inf.twin) {
+    box.hidden = false;
+    box.append(el('span', 'k', 'Есть быстрая копия ⚡ fp8. '));
+    const b = el('button', 'mini', 'Перейти на неё');
+    b.onclick = () => { S.model = inf.twin; presetDirty(); fillModels(); };
+    box.append(b);
+    return;
+  }
+  const vram = (INFO.vram_mb || 24576) / 1024;
+  if (inf.can && inf.size_gb > vram * 0.6) {
+    box.hidden = false;
+    box.append(el('div', 'k', `Модель ${inf.size_gb} ГБ не влезает в видеокарту целиком (${Math.round(vram)} ГБ) — поэтому медленнее. ` +
+      'Быстрая копия fp8 вдвое меньше: влезает целиком и рисует шустрее. Исходник останется.'));
+    const b = el('button', 'mini', `⚡ Сделать быструю копию (~${Math.round(inf.size_gb / 2)} ГБ, 3–10 мин)`);
+    b.onclick = async () => {
+      try { await api('/krea/api/fp8/start', { model: S.model }); fp8Poll(); } catch (e) { toast('Не вышло: ' + e.message, 6000); }
+    };
+    box.append(b);
+  }
+}
+async function fp8Poll() {
+  clearTimeout(fp8Timer);
+  let st = {};
+  try { st = await api('/krea/api/fp8/status'); } catch (e) { /* */ }
+  if (st.state === 'work') { fp8Ui(st); fp8Timer = setTimeout(fp8Poll, 2000); return; }
+  if (st.state === 'done' && st.time && Date.now() / 1000 - st.time < 60) {
+    toast(`Быстрая копия готова: ${short(st.dst)}. Она уже в пресетах с ⚡.`, 8000);
+    try { INFO = await api('/krea/api/info'); PRESETS = await api('/krea/api/presets'); } catch (e) { /* */ }
+    fillModels(); fillPresets();
+  } else if (st.state === 'error' && st.time && Date.now() / 1000 - st.time < 120) {
+    toast('Копия не получилась: ' + (st.error || ''), 9000);
+  }
+  fp8Ui();
+}
+
+/* ---- сколько на самом деле рисует кадр: запоминаем по прошлым заказам ---- */
+const SPEED_KEY = 'krea-speed-v1';
+function speedKey(model, quality, ref) { return (isTurbo(model) ? 't' : 'r') + '|' + (/fp8/i.test(model || '') ? 'f8' : 'bf') + '|' + quality + '|' + (ref ? 'ref' : '-'); }
+function perFrame(model, quality, ref, exact) {
+  let m = {}; try { m = JSON.parse(localStorage.getItem(SPEED_KEY) || '{}'); } catch (e) { /* */ }
+  const v = m[speedKey(model, quality, ref)];
+  if (v || exact) return v || 0;
+  return m[speedKey(model, quality, !ref)] || 0;
+}
+function rememberSpeed(meta, sec) {
+  if (!meta || !meta.model || !(sec > 2) || sec > 3600) return;
+  let m = {}; try { m = JSON.parse(localStorage.getItem(SPEED_KEY) || '{}'); } catch (e) { /* */ }
+  const k = speedKey(meta.model, meta.quality || '2k', !!meta.ref);
+  m[k] = m[k] ? m[k] * 0.6 + sec * 0.4 : sec;
+  try { localStorage.setItem(SPEED_KEY, JSON.stringify(m)); } catch (e) { /* */ }
 }
 function loraOptions(sel, cur) {
   sel.innerHTML = '';
@@ -210,10 +281,11 @@ function curSize() {
 }
 function sizeHint() {
   const [w, h, f] = curSize();
-  const per = isTurbo(S.model) ? (S.ref ? 40 : 30) : 270;
-  const k = S.quality === '1k' ? 0.35 : 1;
+  const ref = !!(S.ref && isTurbo(S.model));
+  const measured = perFrame(S.model, S.quality, ref);
+  const per = measured || (isTurbo(S.model) ? (ref ? 50 : 40) : 270) * (S.quality === '1k' ? 0.35 : 1);
   const n = S.mode === 'compare' ? cmpWeights().length * S.cmp.seeds : S.count;
-  const sec = Math.round(per * k * n);
+  const sec = Math.round(per * n);
   $('sizeHint').textContent = `${w}×${h}${S.format === 'ref' ? ' (' + f + ' как у рефа)' : ''} · ${n} шт. ≈ ${sec < 90 ? sec + ' с' : Math.round(sec / 60) + ' мин'}`;
 }
 function cmpWeights() {
@@ -321,7 +393,15 @@ function waitCell(g, w, h, label) {
 }
 function fillCell(c, im, meta) {
   c.className = 'cell'; c.textContent = '';
-  const img = el('img'); img.src = viewUrl(im); img.loading = 'lazy'; img.draggable = true;
+  const img = el('img'); img.src = thumbUrl(im); img.loading = 'lazy'; img.decoding = 'async'; img.draggable = true;
+  img.onerror = () => { if (img.src.indexOf('/view?') < 0) img.src = viewUrl(im); };
+  // тащим полный PNG, а не превью: в реф, в Проявку, на рабочий стол
+  img.addEventListener('dragstart', e => {
+    const full = location.origin + viewUrl(im);
+    e.dataTransfer.setData('text/uri-list', full);
+    e.dataTransfer.setData('text/plain', full);
+    e.dataTransfer.setData('DownloadURL', 'image/png:' + im.filename + ':' + full);
+  });
   c.appendChild(img);
   if (meta && meta.label) c.appendChild(el('div', 'lab', meta.label));
   c._im = im; c._meta = meta || {};
@@ -396,7 +476,8 @@ function showMoreHist() {
 }
 
 /* ---------------------------------------------------------------- очередь */
-async function pollQueue() {
+async function pollQueue(force) {
+  if (document.hidden && !force && !jobs.size) return;
   let q;
   try { q = await api('/queue'); } catch (e) { return; }
   const items = [...(q.queue_running || []).map(x => [x, true]), ...(q.queue_pending || []).sort((a, b) => a[0] - b[0]).map(x => [x, false])];
@@ -461,6 +542,7 @@ function finish(id, outputs, err) {
     jobs.delete(id); return;
   }
   const im = Object.values(outputs).flatMap(o => o.images || []).find(i => i.type === 'output');
+  if (im && j.t0) { rememberSpeed(j.meta, (Date.now() - j.t0) / 1000); sizeHint(); }
   if (im) fillCell(j.cell, im, j.meta);
   else if (err) { j.cell.className = 'cell err'; j.cell.textContent = err; }
   else return;
@@ -480,7 +562,7 @@ function connectWs() {
       if (j && j.cell) { j.cell.firstChild.textContent = `рисую ${d.value}/${d.max}`; const b = j.cell.querySelector('.bar'); if (b) b.style.width = Math.round(100 * d.value / d.max) + '%'; }
       const q = document.querySelector(`.qi[data-pid="${d.prompt_id}"] .meter i`); if (q) q.style.width = Math.round(100 * d.value / d.max) + '%';
     } else if (m.type === 'execution_start') {
-      const j = jobs.get(d.prompt_id); if (j && j.cell) j.cell.firstChild.textContent = 'загружаю модель…';
+      const j = jobs.get(d.prompt_id); if (j && j.cell) { j.cell.firstChild.textContent = 'начинаю…'; j.t0 = Date.now(); }
       pollQueue();
     } else if (m.type === 'executed' && d.prompt_id) {
       finish(d.prompt_id, { [d.node]: d.output || {} });
@@ -528,14 +610,21 @@ async function copyCell(c) {
 
 /* ---------------------------------------------------------------- старт */
 async function init() {
+  let saved = {};
   try {
     INFO = await api('/krea/api/info');
     PRESETS = await api('/krea/api/presets');
-    const saved = await api('/krea/api/settings');
+    saved = await api('/krea/api/settings') || {};
     S = Object.assign(JSON.parse(JSON.stringify(DEF)), saved || {});
     S.cmp = Object.assign({}, DEF.cmp, S.cmp || {});
   } catch (e) { $('offline').hidden = false; setTimeout(init, 3000); return; }
   if (!INFO.models.includes(S.model) && INFO.models.length) S.model = INFO.models.find(isTurbo) || INFO.models[0];
+  // лоры, которых нет на диске (у коллег может не быть Albron), — убираем, иначе ComfyUI откажет весь заказ
+  const lost = S.loras.filter(l => l.name && !INFO.loras.includes(l.name));
+  if (lost.length) { S.loras = S.loras.filter(l => !lost.includes(l)); setTimeout(() => toast('Нет на диске, убрала: ' + lost.map(l => short(l.name)).join(', '), 6000), 800); }
+  if (!INFO.loras.includes(S.cmp.lora)) S.cmp.lora = INFO.loras[0] || '';
+  // первый запуск на карте меньше 16 ГБ — по умолчанию 1K (2K там рисует в разы дольше)
+  if (!saved || !saved.quality) { if (INFO.vram_mb && INFO.vram_mb < 15000) S.quality = '1k'; }
   $('prompt').value = S.prompt || '';
   fillModels(); renderLoras(); fillPresets(); renderRef();
   segSet('format', S.format); segSet('quality', S.quality); segSet('mode', S.mode); segSet('cmpSeeds', S.cmp.seeds);
@@ -544,8 +633,10 @@ async function init() {
   modeUi();
   $('thumb').value = S.thumb || 210; document.documentElement.style.setProperty('--thumb', (S.thumb || 210) + 'px');
   if (!INFO.has_describe) { $('describeRef').hidden = $('describeAny').hidden = true; }
-  pollGpu(); setInterval(pollGpu, 1000);
+  pollGpu(); setInterval(pollGpu, 1500);
   pollQueue(); setInterval(pollQueue, 2500);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { pollGpu(); pollQueue(true); } });
+  fp8Poll();
   connectWs(); loadGallery();
   if (INFO.version) $('engine').title = 'Версия студии ' + INFO.version.version;
   checkUpdate(); setInterval(checkUpdate, 3 * 3600 * 1000);

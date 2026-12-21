@@ -13,14 +13,21 @@
   /krea/api/sheet        — склеить лист сравнения лор
   /krea/api/open         — показать файл в проводнике
   /krea/api/update/*     — обновление из публичного репо github.com/Itanaro/krea-studio
+  /krea/api/thumb        — маленькое превью картинки (кэш в output\\krea_studio\\.thumbs)
+  /krea/api/fp8/*        — сделать быструю копию модели fp8 (fp8.py)
 Очередь, прогресс и отмена — родные ComfyUI (/queue, /interrupt, /ws).
 Картинки: ComfyUI\\output\\krea_studio\\ДАТА\\…png, настройки зашиты в сам PNG.
 """
-import asyncio, json, os, random, re, subprocess, time, datetime, uuid
+import asyncio, json, os, random, re, subprocess, sys, time, datetime, uuid
 
 from aiohttp import web, ClientSession
 import folder_paths
 from server import PromptServer
+
+try:
+    from . import fp8 as FP8
+except Exception:   # на всякий случай — студия работает и без быстрой копии
+    FP8 = None
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 WEB = os.path.join(HERE, "web")
@@ -264,10 +271,46 @@ async def _static(request):
 
 @routes.get("/krea/api/info")
 async def _info(request):
+    models = _models()
     return web.json_response({
-        "models": _models(), "loras": _loras(), "formats": list(FORMATS),
+        "models": models, "loras": _loras(), "formats": list(FORMATS),
         "home": HOME, "has_describe": "TextGenerate" in _node_names(), "version": _version(),
+        "vram_mb": _vram_mb(), "fp8": await _fp8_info(models),
     })
+
+
+def _vram_mb():
+    try:
+        import comfy.model_management as mm
+        return int(mm.get_total_memory(mm.get_torch_device()) / 2**20)
+    except Exception:
+        return 0
+
+
+_fp8_cache = {}
+
+
+async def _fp8_info(models):
+    """{модель: {"size_gb", "can": можно сделать быструю копию, "twin": имя копии, если уже есть}}"""
+    if FP8 is None:
+        return {}
+
+    def work():
+        out = {}
+        for m in models:
+            try:
+                p = folder_paths.get_full_path("diffusion_models", m)
+                st = os.stat(p)
+                key = (p, st.st_size, st.st_mtime)
+                if key not in _fp8_cache:
+                    _fp8_cache[key] = FP8.can_convert(p)
+                twin = _fp8_twin(m)
+                out[m] = {"size_gb": round(st.st_size / 2**30, 1), "can": _fp8_cache[key],
+                          "twin": twin if twin in models else ""}
+            except Exception:
+                pass
+        return out
+    return await asyncio.get_running_loop().run_in_executor(None, work)
 
 
 def _node_names():
@@ -279,6 +322,52 @@ def _node_names():
 
 
 _gpu_cache = {"t": 0, "v": None}
+_nv = {"lib": None, "h": None, "failed": False}
+
+
+def _nvml():
+    """Видеокарта напрямую через nvml.dll — в сотни раз легче, чем запускать nvidia-smi каждую секунду."""
+    if _nv["failed"]:
+        return None
+    try:
+        import ctypes
+        if _nv["lib"] is None:
+            names = ["nvml.dll", os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "nvml.dll"),
+                     r"C:\Program Files\NVIDIA Corporation\NVSMI\nvml.dll"] if os.name == "nt" else ["libnvidia-ml.so.1"]
+            lib = None
+            for n in names:
+                try:
+                    lib = ctypes.CDLL(n)
+                    break
+                except OSError:
+                    continue
+            if lib is None or lib.nvmlInit_v2() != 0:
+                raise OSError("nvml")
+            h = ctypes.c_void_p()
+            if lib.nvmlDeviceGetHandleByIndex_v2(0, ctypes.byref(h)) != 0:
+                raise OSError("nvml handle")
+            _nv.update(lib=lib, h=h)
+        lib, h = _nv["lib"], _nv["h"]
+
+        class Mem(ctypes.Structure):
+            _fields_ = [("total", ctypes.c_ulonglong), ("free", ctypes.c_ulonglong), ("used", ctypes.c_ulonglong)]
+
+        class Util(ctypes.Structure):
+            _fields_ = [("gpu", ctypes.c_uint), ("memory", ctypes.c_uint)]
+        mem, util = Mem(), Util()
+        temp, power = ctypes.c_uint(0), ctypes.c_uint(0)
+        name = ctypes.create_string_buffer(96)
+        if lib.nvmlDeviceGetMemoryInfo(h, ctypes.byref(mem)) != 0:
+            raise OSError("nvml mem")
+        lib.nvmlDeviceGetUtilizationRates(h, ctypes.byref(util))
+        lib.nvmlDeviceGetTemperature(h, 0, ctypes.byref(temp))
+        lib.nvmlDeviceGetPowerUsage(h, ctypes.byref(power))
+        lib.nvmlDeviceGetName(h, name, 96)
+        return {"name": name.value.decode("utf-8", "replace"), "used": mem.used / 2**20, "total": mem.total / 2**20,
+                "util": float(util.gpu), "temp": float(temp.value), "power": power.value / 1000.0}
+    except Exception:
+        _nv["failed"] = True
+        return None
 
 
 @routes.get("/krea/api/gpu")
@@ -287,6 +376,9 @@ async def _gpu(request):
         return web.json_response(_gpu_cache["v"])
 
     def ask():
+        v = _nvml()
+        if v:
+            return v
         try:
             r = subprocess.run(["nvidia-smi", "--query-gpu=name,memory.used,memory.total,utilization.gpu,temperature.gpu,power.draw",
                                 "--format=csv,noheader,nounits"], capture_output=True, text=True, timeout=5, creationflags=NOWIN)
@@ -319,13 +411,24 @@ def _builtin_presets():
     models, loras = set(_models()), set(_loras())
     out = []
     for p in DEFAULT_PRESETS:
-        if p["model"] not in models:
-            continue
         have = [l for l in p.get("loras", []) if l["name"] in loras]
         if p.get("loras") and len(have) < len(p["loras"]):
             continue
-        out.append(p)
+        fast = _fp8_twin(p["model"])
+        if fast in models:   # быстрая копия fp8 — первой
+            out.append(dict(p, id=p["id"] + "-fp8", model=fast, name=p["name"] + " ⚡ fp8"))
+        if p["model"] in models:
+            out.append(p)
     return out or DEFAULT_PRESETS
+
+
+def _fp8_twin(model):
+    """visualnova_krea2_turbo_bf16.safetensors -> visualnova_krea2_turbo_fp8_scaled.safetensors (папка та же)"""
+    if not model or "fp8" in model.lower():
+        return ""
+    stem = re.sub(r"\.safetensors$", "", model, flags=re.I)
+    stem = re.sub(r"_(bf16|fp16|fp32)$", "", stem, flags=re.I)
+    return stem + "_fp8_scaled.safetensors"
 
 
 @routes.post("/krea/api/presets")
@@ -427,15 +530,19 @@ def _png_meta(path):
 async def _gallery(request):
     limit = int(request.rel_url.query.get("limit", "120"))
     root = os.path.join(folder_paths.get_output_directory(), OUT_SUB)
-    files = []
-    for dp, _, fns in os.walk(root):
-        for fn in fns:
-            if fn.lower().endswith(".png"):
-                p = os.path.join(dp, fn)
-                files.append((os.path.getmtime(p), p))
-    files.sort(reverse=True)
 
     def build():
+        files = []
+        for dp, dns, fns in os.walk(root):
+            dns[:] = [d for d in dns if not d.startswith(".")]
+            for fn in fns:
+                if fn.lower().endswith(".png"):
+                    p = os.path.join(dp, fn)
+                    try:
+                        files.append((os.path.getmtime(p), p))
+                    except OSError:
+                        pass
+        files.sort(reverse=True)
         out = []
         for mt, p in files[:limit]:
             rel = os.path.relpath(p, folder_paths.get_output_directory())
@@ -504,6 +611,78 @@ async def _sheet(request):
     res = await asyncio.get_running_loop().run_in_executor(None, build)
     subprocess.Popen(["explorer", "/select,", res["path"]])
     return web.json_response(res)
+
+
+THUMB_W = 640
+
+
+@routes.get("/krea/api/thumb")
+async def _thumb(request):
+    """Превью 640 px (JPEG) вместо PNG 2K по 6–8 МБ: история листается без тормозов."""
+    q = request.rel_url.query
+    src = _out_path(q.get("subfolder"), q.get("filename") or "")
+
+    def make():
+        if not os.path.isfile(src):
+            return None
+        rel = os.path.relpath(src, folder_paths.get_output_directory())
+        dst = _out_path(os.path.join(OUT_SUB, ".thumbs", os.path.dirname(rel)), os.path.basename(rel) + ".jpg")
+        if os.path.isfile(dst) and os.path.getmtime(dst) >= os.path.getmtime(src):
+            return dst
+        from PIL import Image
+        with Image.open(src) as im:
+            im = im.convert("RGB")
+            if im.width > THUMB_W:
+                im = im.resize((THUMB_W, max(1, round(im.height * THUMB_W / im.width))), Image.LANCZOS)
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            tmp = dst + ".tmp"
+            im.save(tmp, "JPEG", quality=86)
+            os.replace(tmp, dst)
+        return dst
+    try:
+        p = await asyncio.get_running_loop().run_in_executor(None, make)
+    except Exception:
+        p = None
+    if not p:
+        raise web.HTTPNotFound()
+    return web.FileResponse(p, headers={"Cache-Control": "max-age=86400"})
+
+
+# ------------------------------------------------------------------ быстрая копия fp8
+FP8_STATUS = os.path.join(DATA, "fp8-status.json")
+_fp8_proc = {"p": None}
+
+
+@routes.post("/krea/api/fp8/start")
+async def _fp8_start(request):
+    if FP8 is None:
+        return web.json_response({"ok": False, "error": "нет fp8.py — обнови студию"}, status=500)
+    if _fp8_proc["p"] is not None and _fp8_proc["p"].poll() is None:
+        return web.json_response({"ok": False, "error": "уже делаю копию"}, status=409)
+    o = await request.json()
+    model = o.get("model") or ""
+    if model not in _models():
+        return web.json_response({"ok": False, "error": "модель не найдена"}, status=400)
+    src = folder_paths.get_full_path("diffusion_models", model)
+    dst = FP8.fp8_name(src)
+    if os.path.exists(dst):
+        return web.json_response({"ok": False, "error": "быстрая копия уже есть"}, status=409)
+    os.makedirs(DATA, exist_ok=True)
+    # отдельный процесс с пониженным приоритетом: окно и рисование не тормозят
+    flags = (0x00004000 | NOWIN) if os.name == "nt" else 0   # BELOW_NORMAL_PRIORITY_CLASS
+    _fp8_proc["p"] = subprocess.Popen([sys.executable, "-s", os.path.join(HERE, "fp8.py"), src, dst, FP8_STATUS],
+                                      creationflags=flags, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    _write_json(FP8_STATUS, {"state": "work", "pct": 0, "left": 0, "src": model, "time": time.time()})
+    return web.json_response({"ok": True})
+
+
+@routes.get("/krea/api/fp8/status")
+async def _fp8_status(request):
+    st = _read_json(FP8_STATUS, {})
+    p = _fp8_proc["p"]
+    if st.get("state") == "work" and (p is None or p.poll() is not None) and time.time() - st.get("time", 0) > 30:
+        st = {"state": "error", "error": "копия прервалась (Krea перезапускалась?) — нажми ещё раз"}
+    return web.json_response(st)
 
 
 # ------------------------------------------------------------------ обновление

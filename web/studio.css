@@ -70,6 +70,9 @@ details[open] summary.h::after { content: "▴"; }
 .k { color: var(--ink-2); font-size: 12.5px; }
 .hint { color: var(--ink-3); font-size: 12px; margin-top: 6px; }
 .hint:empty { display: none; }
+.fp8box { margin-top: 8px; display: grid; gap: 6px; font-size: 12px; line-height: 1.4; }
+.fp8box .mini { justify-self: start; }
+.fp8box[hidden] { display: none; }
 .line { display: flex; align-items: center; gap: 8px; }
 .line.end { justify-content: flex-end; }
 .line.center { justify-content: center; }
