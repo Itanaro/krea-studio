@@ -938,6 +938,7 @@ async def _queue(request):
     finish: subfolder, filename, size, strength — «Довести» (см. _queue_finish).
     draw: model, loras, prompt, format, quality(1k|2k), count, seed(None=случайный), steps, cfg,
           ref, control, strength, palette, haze и light {см. palette.py}, shot {см. shot.py}, char {name, strength, desc, two {name, desc}, points} (см. character.py, cast.py), cost {name, strength, desc} (см. costume.py), sketch {name, kind, free} (см. sketch.py), compare {lora, weights[]} — сравнение лоры по весам (один сид).
+    batch {group, index, total, from} — ящик заказов (Claude) ставит картинки по одной, чтобы не занимать всю очередь: так они лягут в одну пачку.
     describe: image."""
     o = await request.json()
     cid = o.get("client_id") or "krea-studio"
@@ -1003,7 +1004,8 @@ async def _queue(request):
                 haze=PAL.clean_haze(o.get("haze")) if PAL else None,
                 steps=int(o.get("steps") or d_steps), cfg=float(o.get("cfg") or d_cfg))
     day = datetime.datetime.now().strftime("%Y-%m-%d")
-    group = uuid.uuid4().hex[:8]
+    batch = _batch(o)
+    group = batch.get("group") or uuid.uuid4().hex[:8]
     prefix = f"{OUT_SUB}/{day}/{datetime.datetime.now().strftime('%H%M%S')}_{group}"
     seed0 = o.get("seed")
     try:
@@ -1044,12 +1046,30 @@ async def _queue(request):
                                         "ref", "control", "strength", "preset", "palette", "haze", "light", "shot", "char", "cost", "sketch")}
         if st.get("sketch"):   # без служебных пометок: «Ещё раз» решит заново, есть ли лора линий
             meta["sketch"] = {k: st["sketch"][k] for k in ("name", "kind", "free")}
-        meta.update(seed=sd, group=group, index=i, label=label, compare=bool(label), cols=cols or None)
-        tag = {"kind": "draw", "group": group, "index": i, "total": len(jobs), "label": label,
+        meta.update(seed=sd, group=group, index=i + batch.get("index", 0), label=label, compare=bool(label), cols=cols or None)
+        tag = {"kind": "draw", "group": group, "index": i + batch.get("index", 0), "total": batch.get("total") or len(jobs), "label": label,
                "prompt": st["prompt"][:120], "seed": sd}
+        if batch.get("from"):
+            meta["from"] = tag["from"] = batch["from"]
         ids.append(await _post_prompt(draw_graph(st, sd, prefix), {"client_id": cid, "meta": meta, "tag": tag}))
     return web.json_response({"ids": ids, "seeds": seeds, "labels": [j[2] for j in jobs], "cols": cols,
                               "group": group, "w": w, "h": h, "format": fmt})
+
+
+def _batch(o):
+    """batch из заказа -> проверенный словарь (пустой, если заказ из окна)."""
+    b = o.get("batch")
+    if not isinstance(b, dict):
+        return {}
+    out = {"from": str(b.get("from") or "")[:60]}
+    if re.fullmatch(r"[0-9a-f]{8}", str(b.get("group") or "")):
+        out["group"] = b["group"]
+        for k in ("index", "total"):
+            try:
+                out[k] = max(0, min(80, int(b.get(k) or 0)))
+            except (TypeError, ValueError):
+                out[k] = 0
+    return out
 
 
 def _bad(msg):
@@ -1083,7 +1103,8 @@ async def _queue_finish(o, cid):
     loras = [l for l in meta.get("loras") or [] if l.get("name") in have and l.get("on", True)]
     st = dict(meta, model=model, loras=loras, prompt=(meta.get("prompt") or "").strip() or "A finished detailed illustration.",
               cfg=1.0, steps=FIN.STEPS)
-    seed, group = random.randint(1, 2**31 - 1), uuid.uuid4().hex[:8]
+    batch = _batch(o)
+    seed, group = random.randint(1, 2**31 - 1), batch.get("group") or uuid.uuid4().hex[:8]
     now = datetime.datetime.now()
     fw, fh = passes[-1][:2]
     rel = os.path.relpath(src, root).replace("\\", "/")
@@ -1091,8 +1112,10 @@ async def _queue_finish(o, cid):
     keep = ("prompt", "model", "loras", "format", "quality", "ref", "control", "strength", "preset", "palette", "haze", "light", "shot", "char", "cost", "sketch")
     # quality и format — как у черновика: «Ещё 4 таких» рисует снова черновики
     out = dict({k: meta.get(k) for k in keep}, model=model, loras=loras, w=fw, h=fh, steps=FIN.STEPS, cfg=1.0, seed=meta.get("seed"),
-               group=group, index=0, label="", compare=False, finish=fin)
-    tag = {"kind": "finish", "group": group, "index": 0, "total": 1, "label": "довести до " + size.upper(), "prompt": st["prompt"][:120], "seed": seed}
+               group=group, index=batch.get("index", 0), label="", compare=False, finish=fin)
+    tag = {"kind": "finish", "group": group, "index": batch.get("index", 0), "total": batch.get("total") or 1, "label": "довести до " + size.upper(), "prompt": st["prompt"][:120], "seed": seed}
+    if batch.get("from"):
+        out["from"] = tag["from"] = batch["from"]
     g = finish_graph(st, rel + " [output]", passes, FIN.STRENGTH[strength], seed, f"{OUT_SUB}/{now:%Y-%m-%d}/{now:%H%M%S}_{group}")
     pid = await _post_prompt(g, {"client_id": cid, "meta": out, "tag": tag})
     return web.json_response({"ids": [pid], "meta": out})
