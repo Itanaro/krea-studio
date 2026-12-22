@@ -7,7 +7,7 @@ const DEF = {
   loras: [{ name: 'albron-v1-krea2-krea-2-base-epoch-08.safetensors', weight: 0.9, on: true }],
   preset: 'nova-albron', ref: null, control: 'depth', strength: 1, format: '3:4', quality: '2k', count: 4,
   seed: '', steps: '', cfg: '', negative: '', mode: 'draw', prompt: '',
-  pal: PALETTE.def(), haze: HAZE.def(), light: '', shot: '', char: CHARACTER.def(),
+  pal: PALETTE.def(), haze: HAZE.def(), light: '', shot: '', char: CHARACTER.def(), cost: COSTUME.def(), sketch: null, fin: { str: 'mid' },
   cmp: { loras: ['albron-v1-krea2-krea-2-base-epoch-08.safetensors'], weights: '0, 0.3, 0.6, 0.9, 1.2', seeds: 1 },
 };
 const FMT = { '3:4': [1536, 2048], '4:3': [2048, 1536], '16:9': [2048, 1152], '9:16': [1152, 2048], '1:1': [2048, 2048], '2:3': [1376, 2048], '3:2': [2048, 1376] };
@@ -95,7 +95,7 @@ function modelHint() {
   const m = perFrame(S.model, '2k', false, true);
   const sp = m ? ` По замерам: ~${fmtSec(m)} на кадр 2K.` : '';
   $('modelHint').textContent = t ? 'Быстрая (Turbo).' + (sp || ' ~30–60 с на кадр 2K.') : 'Медленная (RAW).' + (sp || ' ~4,5 мин на кадр 2K.') + ' По рефу не рисует.';
-  $('refCard').classList.toggle('dim', !t); CHARACTER.draw();
+  $('refCard').classList.toggle('dim', !t); CHARACTER.draw(); COSTUME.draw(); SKETCH.draw();
   fp8Ui();
   sizeHint();
 }
@@ -158,7 +158,8 @@ function perFrame(model, quality, ref, exact) {
   return m[speedKey(model, quality, !ref)] || 0;
 }
 function rememberSpeed(meta, sec) {
-  if (meta && twoPass(meta.shot)) return;   // два прохода — не портим замеры обычного кадра
+  if (meta && meta.finish) return;
+  if (meta && (twoPass(meta.shot) || (meta.char && meta.char.two))) return;   // два прохода — не портим замеры обычного кадра
   if (!meta || !meta.model || !(sec > 2) || sec > 3600) return;
   let m = {}; try { m = JSON.parse(localStorage.getItem(SPEED_KEY) || '{}'); } catch (e) { /* */ }
   const k = speedKey(meta.model, meta.quality || '2k', !!meta.ref);
@@ -274,9 +275,10 @@ function renderRef() {
   $('refImg').hidden = !has; $('refClear').hidden = !has; $('refTxt').hidden = has; $('refOpts').hidden = !has;
   $('refTxt').textContent = 'Перетащи картинку, вставь Ctrl+V или кликни';
   if (has) $('refImg').src = S.ref.url;
-  $('fmtRef').disabled = !has;
-  if (!has && S.format === 'ref') { S.format = '3:4'; segSet('format', '3:4'); }
-  segSet('control', CHARACTER.active() ? 'depth' : S.control);
+  const like = has || !!SKETCH.size();
+  $('fmtRef').disabled = !like; $('fmtRef').textContent = SKETCH.size() ? 'как набросок' : 'как реф';
+  if (!like && S.format === 'ref') { S.format = '3:4'; segSet('format', '3:4'); }
+  CHARACTER.draw();
   $('strength').value = S.strength; $('strengthOut').textContent = (+S.strength).toFixed(2);
   sizeHint();
 }
@@ -297,12 +299,13 @@ function dropZone(zone, onImage) {
 /* ---------------------------------------------------------------- размер */
 function curSize() {
   let f = S.format;
-  if (f === 'ref' && S.ref && S.ref.w) {
-    const r = S.ref.w / S.ref.h;
+  const like = SKETCH.size() || S.ref;
+  if (f === 'ref' && like && like.w) {
+    const r = like.w / like.h;
     f = Object.keys(FMT).reduce((a, b) => Math.abs(FMT[b][0] / FMT[b][1] - r) < Math.abs(FMT[a][0] / FMT[a][1] - r) ? b : a);
   }
   let [w, h] = FMT[f] || FMT['3:4'];
-  PALETTE.aspect(w / h); HAZE.draw();
+  PALETTE.aspect(w / h); HAZE.draw(); CHARACTER.seats();
   if (S.quality === '1k') { w /= 2; h /= 2; }
   return [w, h, f];
 }
@@ -311,11 +314,12 @@ function sizeHint() {
   const ref = !!(S.ref && isTurbo(S.model));
   const measured = perFrame(S.model, S.quality, ref);
   const per = measured || (isTurbo(S.model) ? (ref ? 50 : 40) : 270) * (S.quality === '1k' ? 0.35 : 1);
-  $('shotRow').classList.toggle('dim', ref); $('shotHint').hidden = !ref;
-  const zoom = !ref && twoPass(S.shot) ? (S.quality === '1k' ? 1.7 : 1.2) : 1;
+  const sk = SKETCH.active();
+  $('shotRow').classList.toggle('dim', ref || sk); $('shotHint').hidden = !ref && !sk; $('shotHint').textContent = 'кадрирование задаёт ' + (sk ? 'набросок' : 'реф');
+  const zoom = !ref && !sk && (twoPass(S.shot) || (CHARACTER.order() || {}).two) ? (S.quality === '1k' ? 1.7 : 1.2) : 1;
   const n = S.mode === 'compare' ? cmpWeights().length * S.cmp.seeds * Math.max(1, S.cmp.loras.length) : S.count;
   const sec = Math.round(per * n * zoom);
-  $('sizeHint').textContent = `${w}×${h}${S.format === 'ref' ? ' (' + f + ' как у рефа)' : ''} · ${n} шт. ≈ ${sec < 90 ? sec + ' с' : Math.round(sec / 60) + ' мин'}`;
+  $('sizeHint').textContent = `${w}×${h}${S.format === 'ref' ? ' (' + f + (SKETCH.size() ? ' как у наброска)' : ' как у рефа)') : ''} · ${n} шт. ≈ ${sec < 90 ? sec + ' с' : Math.round(sec / 60) + ' мин'}`;
 }
 function cmpWeights() {
   return String(S.cmp.weights || '').split(/[,;\s]+/).map(x => parseFloat(x.replace(',', '.'))).filter(x => !isNaN(x)).slice(0, 10);
@@ -330,10 +334,12 @@ function orderBody(extra = {}) {
     seed: S.seed === '' ? null : +S.seed, steps: S.steps === '' ? null : +S.steps, cfg: S.cfg === '' ? null : +S.cfg,
     negative: S.negative || null,
     ref: S.ref && isTurbo(S.model) ? S.ref.name : '', control: S.control, strength: +S.strength,
-    palette: PALETTE.order(S.pal), haze: HAZE.order(S.haze), light: S.light || null, shot: S.shot || null, char: CHARACTER.order(),
+    palette: PALETTE.order(S.pal), haze: HAZE.order(S.haze), light: S.light || null, shot: S.shot || null, char: CHARACTER.order(), cost: COSTUME.order(), sketch: SKETCH.order(),
   };
   if (S.mode === 'compare') b.compare = { loras: S.cmp.loras.filter(Boolean), weights: cmpWeights(), seeds: S.cmp.seeds };
-  return Object.assign(b, extra);
+  Object.assign(b, extra);
+  if (b.ref && (b.char || b.cost)) b.control = 'depth';   // со слотами героя и костюма позу держит только глубина
+  return b;
 }
 async function submit(body) {
   if (!body.prompt.trim()) { toast('Напиши промпт — или опиши картинку кнопкой ✦'); $('prompt').focus(); return; }
@@ -343,7 +349,7 @@ async function submit(body) {
   try {
     const r = await api('/krea/api/queue', body);
     const meta = { prompt: body.prompt, model: body.model, loras: body.loras, w: r.w, h: r.h, format: r.format, ref: body.ref,
-                   control: body.control, strength: body.strength, palette: body.palette, haze: body.haze, light: body.light, shot: body.ref ? null : body.shot, char: body.char, compare: !!body.compare, quality: body.quality };
+                   control: body.control, strength: body.strength, palette: body.palette, haze: body.haze, light: body.light, shot: body.ref || body.sketch ? null : body.shot, char: body.char, cost: body.cost, sketch: body.sketch, compare: !!body.compare, quality: body.quality };
     const g = makeGroup(meta, true);
     r.ids.forEach((id, i) => {
       const cell = waitCell(g, r.w, r.h, (r.labels || [])[i] || '');
@@ -395,7 +401,7 @@ function describeOnce(imageName, attempt, extra) {
     setTimeout(() => { if (jobs.has(r.ids[0])) { jobs.delete(r.ids[0]); reject(new Error('слишком долго — загляни в 📜 Журнал')); } }, 240000);
   }));
 }
-async function describe(imageName, btn) {
+async function describe(imageName, btn, extra) {
   const old = btn && btn.textContent;
   if (btn) { btn.disabled = true; btn.textContent = 'Смотрю на картинку…'; }
   try {
@@ -403,7 +409,7 @@ async function describe(imageName, btn) {
     let text = '';
     // 0 — обычная просьба; 1, 2 — запасные: нейтральная просьба, начало ответа вписано за модель, другой масштаб
     for (let a = 0; a <= 2; a++) {
-      try { text = await describeOnce(imageName, a); break; }
+      try { text = await describeOnce(imageName, a, extra); break; }
       catch (e) {
         if (!/пуст/.test(e.message) || a === 2) {
           if (/пуст/.test(e.message)) throw new Error('модель трижды промолчала на этой картинке — напиши промпт сама или опиши её в облаке');
@@ -442,9 +448,13 @@ function makeGroup(m, fresh) {
   const chips = el('div', 'chips');
   for (const c of chipsFor(m)) chips.appendChild(el('span', 'chip', c));
   if (m.char) {
-    const ch = el('span', 'chip charChip'), i = el('img'); i.src = viewUrl({ filename: m.char.name.split('/').pop(), subfolder: m.char.name.split('/').slice(0, -1).join('/'), type: 'input' }); i.alt = ''; i.onerror = () => i.remove();
-    ch.append(i, 'персонаж ' + (+m.char.strength).toFixed(2)); ch.title = m.char.desc || ''; chips.appendChild(ch);
+    const ch = el('span', 'chip charChip'), who = [m.char, m.char.two].filter(Boolean);
+    for (const x of who) { const i = el('img'); i.src = viewUrl({ filename: x.name.split('/').pop(), subfolder: x.name.split('/').slice(0, -1).join('/'), type: 'input' }); i.alt = ''; i.onerror = () => i.remove(); ch.append(i); }
+    ch.append((who.length > 1 ? 'двое ' : 'персонаж ') + (+m.char.strength).toFixed(2)); ch.title = who.map(x => x.desc || '').join('\n\n'); chips.appendChild(ch);
   }
+  if (m.sketch) chips.appendChild(el('span', 'chip', SKETCH.chip(m.sketch)));
+  if (m.cost) chips.appendChild(COSTUME.chip(m.cost));
+  if (m.finish) chips.appendChild(el('span', 'chip finChip', '✨ доведено до ' + m.finish.size.toUpperCase() + ' · ' + (FIN_STR[m.finish.strength] || '')));
   if (m.shot) chips.appendChild(el('span', 'chip', 'план: ' + (SHOTS[m.shot] || m.shot)));
   if (m.light) chips.appendChild(el('span', 'chip', 'свет: ' + LIGHTS.name(m.light)));
   if (m.palette) chips.appendChild(PALETTE.chip(m.palette));
@@ -459,9 +469,9 @@ function makeGroup(m, fresh) {
   const again = el('button', 'mini', 'Ещё раз');
   again.title = 'Нарисовать столько же с новыми сидами';
   again.onclick = () => submit(orderBody({ prompt: m.prompt || '', model: m.model || S.model, loras: m.loras || [], seed: null,
-    ref: m.ref || '', control: m.control || 'depth', strength: m.strength != null ? m.strength : 1, palette: m.palette || null, haze: m.haze || null, light: m.light || null, shot: m.shot || null, char: m.char || null,
+    ref: m.ref || '', control: m.control || 'depth', strength: m.strength != null ? m.strength : 1, palette: m.palette || null, haze: m.haze || null, light: m.light || null, shot: m.shot || null, char: m.char || null, cost: m.cost || null, sketch: m.sketch || null,
     format: m.format || S.format, quality: m.quality || S.quality, count: Math.max(1, g.querySelectorAll('.cell').length) , compare: undefined }));
-  if (!m.compare) btns.append(again);
+  if (!m.compare && !m.finish) btns.append(again);
   btns.append(reuse);
   const del = el('button', 'mini danger', '🗑');
   del.title = 'Убрать всю эту пачку в Корзину Windows';
@@ -503,6 +513,7 @@ function fillCell(c, im, meta) {
   const acts = el('div', 'acts');
   const mk = (t, title, fn) => { const b = el('button', null, t); b.title = title; b.onclick = e => { e.stopPropagation(); fn(); }; acts.appendChild(b); };
   mk('⧉', 'Копировать (потом Ctrl+V в Проявку)', () => copyCell(c));
+  if (canFinish(meta)) mk('✨', 'Довести до 2K с деталями', () => askFinish(c));
   mk('◎', 'Взять рефом на позу', () => asRef(c));
   mk('📁', 'Показать в папке', () => api('/krea/api/open', { subfolder: im.subfolder, filename: im.filename }).catch(e => toast(e.message)));
   mk('🗑', 'В Корзину Windows', () => trashCells([c]));
@@ -534,11 +545,39 @@ function takeSettings(m) {
   if (m.control) S.control = m.control;
   if (m.strength != null) S.strength = m.strength;
   if (m.palette) Object.assign(S.pal, JSON.parse(JSON.stringify(m.palette))); else S.pal.on = false;
-  S.haze = HAZE.from(m.haze); S.light = m.light || ''; LIGHTS.show(S.light); S.shot = m.shot || ''; segSet('shot', S.shot); CHARACTER.show(CHARACTER.from(m.char));
+  S.haze = HAZE.from(m.haze); S.light = m.light || ''; LIGHTS.show(S.light); S.shot = m.shot || ''; segSet('shot', S.shot); CHARACTER.show(CHARACTER.from(m.char)); COSTUME.show(COSTUME.from(m.cost)); SKETCH.show(SKETCH.from(m.sketch));
   PALETTE.show(S.pal); HAZE.show(S.haze);
   S.preset = '';
   fillModels(); renderLoras(); fillPresets(); renderRef(); saveSoon();
   toast('Настройки взяты' + (m.seed ? ' (сид ' + m.seed + ' — впиши, если нужен тот же)' : ''));
+}
+
+/* --- довести до 2K с дорисовкой деталей (finish.py). 4K сервер умеет, в окне его нет: работаем в 2K --- */
+const FIN_STR = { soft: 'бережно', mid: 'обычно', bold: 'смело' };
+const longSide = m => Math.max((m || {}).w || 0, (m || {}).h || 0);
+const canFinish = m => !!INFO.finish && longSide(m) > 0 && longSide(m) < 1950;
+let finCell = null;
+function finHint() {
+  const m = finCell._meta, k = 2048 / longSide(m);
+  const step = Math.max(0.3, ((perFrame(S.model, '2k', false) || 25) - 4) / 8);   // один шаг кадра 2K
+  const sec = Math.round(5 * step + 1);
+  $('finHint').textContent = `${m.w}×${m.h} → ${Math.round(m.w * k / 16) * 16}×${Math.round(m.h * k / 16) * 16} · примерно ${fmtSec(sec)}`;
+}
+function askFinish(c) {
+  finCell = c;
+  segSet('finStr', S.fin.str); finHint();
+  $('finDlg').hidden = false; $('finYes').focus();
+}
+async function runFinish() {
+  const c = finCell; $('finDlg').hidden = true;
+  if (!c || !c._im) return;
+  try {
+    const r = await api('/krea/api/queue', { kind: 'finish', client_id: CID, subfolder: c._im.subfolder, filename: c._im.filename, size: '2k', strength: S.fin.str });
+    const g = makeGroup(r.meta, true);
+    jobs.set(r.ids[0], { kind: 'draw', cell: waitCell(g, r.meta.w, r.meta.h, ''), meta: r.meta });
+    $('results').prepend(g); $('viewer').hidden = true;
+    toast('Довожу до 2K — появится сверху'); pollQueue();
+  } catch (e) { toast('Не получилось: ' + e.message, 6000); }
 }
 
 /* --- в корзину --- */
@@ -826,9 +865,17 @@ function showV() {
   if (m.label) bits.push(m.label);
   if (m.seed) bits.push('сид ' + m.seed);
   bits.push(...chipsFor(m));
+  if (m.finish) bits.push('✨ доведено: ' + (FIN_STR[m.finish.strength] || ''));
+  $('vBefore').hidden = !m.finish; $('vFinish').hidden = !canFinish(m);
   $('vInfo').textContent = bits.join(' · ') + (m.prompt ? '\n' + m.prompt : '');
 }
 function vStep(d) { if (!vCells.length) return; vIdx = (vIdx + d + vCells.length) % vCells.length; showV(); }
+// «Черновик»: пока кнопка нажата, на том же месте и в том же размере — исходная картинка
+function vBefore(on) {
+  const c = vCells[vIdx], f = c && c._meta && c._meta.finish, i = $('vImg'); if (!f) return;
+  if (on) { i.style.width = i.clientWidth + 'px'; i.style.height = i.clientHeight + 'px'; i.onerror = () => { i.onerror = null; vBefore(false); toast('Черновика уже нет на диске'); }; i.src = viewUrl(f.from); }
+  else if (i.style.width) { i.onerror = null; i.style.width = i.style.height = ''; i.src = viewUrl(c._im); }
+}
 async function vCopy() { return copyCell(vCells[vIdx]); }
 async function asRef(c) {
   const b = await (await fetch(viewUrl(c._im))).blob();
@@ -851,6 +898,7 @@ async function init() {
     saved = await api('/krea/api/settings') || {};
     S = Object.assign(JSON.parse(JSON.stringify(DEF)), saved || {});
     S.cmp = Object.assign({}, DEF.cmp, S.cmp || {});
+    S.fin = Object.assign({}, DEF.fin, S.fin || {});
     S.pal = Object.assign(PALETTE.def(), S.pal || {}); S.haze = HAZE.from(S.haze);
   } catch (e) { $('offline').hidden = false; setTimeout(init, 3000); return; }
   if (!INFO.models.includes(S.model) && INFO.models.length) S.model = INFO.models.find(isTurbo) || INFO.models[0];
@@ -863,7 +911,7 @@ async function init() {
   // первый запуск на карте меньше 16 ГБ — по умолчанию 1K (2K там рисует в разы дольше)
   if (!saved || !saved.quality) { if (INFO.vram_mb && INFO.vram_mb < 15000) S.quality = '1k'; }
   $('prompt').value = S.prompt || '';
-  fillModels(); renderLoras(); fillPresets(); renderRef(); PALETTE.show(S.pal); HAZE.show(S.haze); LIGHTS.show(S.light); segSet('shot', S.shot); CHARACTER.show(S.char); CHARACTER.resume();
+  SKETCH.show(S.sketch); fillModels(); renderLoras(); fillPresets(); renderRef(); SKETCH.resume(); PALETTE.show(S.pal); HAZE.show(S.haze); LIGHTS.show(S.light); segSet('shot', S.shot); CHARACTER.show(S.char); CHARACTER.resume(); COSTUME.show(S.cost); COSTUME.resume();
   segSet('format', S.format); segSet('quality', S.quality); segSet('mode', S.mode); segSet('cmpSeeds', S.cmp.seeds);
   $('count').textContent = S.count; $('seed').value = S.seed; seedUi(); $('steps').value = S.steps; $('cfg').value = S.cfg; $('negative').value = S.negative;
   $('cmpWeights').value = S.cmp.weights; renderCmpLoras();
@@ -990,8 +1038,8 @@ $('negative').oninput = () => { S.negative = $('negative').value; saveSoon(); };
 $('prompt').oninput = saveSoon;
 $('prompt').onkeydown = e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); $('go').click(); } };
 $('go').onclick = async () => {
-  const w = CHARACTER.waiting();
-  if (w) { $('go').disabled = true; toast('Дописываю описание лица и сразу рисую…', 6000); try { await w; } catch (e) { /* */ } $('go').disabled = false; }
+  const w = [CHARACTER.waiting(), COSTUME.waiting()].filter(Boolean);
+  if (w.length) { $('go').disabled = true; toast('Дописываю описание и сразу рисую…', 6000); try { await Promise.all(w); } catch (e) { /* */ } $('go').disabled = false; }
   submit(orderBody());
 };
 
@@ -1011,6 +1059,8 @@ document.addEventListener('paste', e => {
   }
   const it = [...(e.clipboardData.items || [])].find(i => i.type.startsWith('image/'));
   if (it && $('charCard').contains(document.activeElement)) { e.preventDefault(); CHARACTER.set(it.getAsFile(), 'paste_' + Date.now() + '.png'); return; }
+  if (it && $('skCard').contains(document.activeElement)) { e.preventDefault(); SKETCH.set(it.getAsFile(), 'paste_' + Date.now() + '.png'); return; }
+  if (it && $('costCard').contains(document.activeElement)) { e.preventDefault(); COSTUME.set(it.getAsFile(), 'paste_' + Date.now() + '.png'); return; }
   if (it) { e.preventDefault(); setRef(it.getAsFile(), 'paste_' + Date.now() + '.png'); }
 });
 
@@ -1048,6 +1098,14 @@ $('vAsChar').onclick = async () => {
   const c = vCells[vIdx], b = await (await fetch(viewUrl(c._im))).blob();
   $('viewer').hidden = true; CHARACTER.set(b, 'char_from_' + c._im.filename);
 };
+$('vAsSketch').onclick = async () => {
+  const c = vCells[vIdx], b = await (await fetch(viewUrl(c._im))).blob();
+  $('viewer').hidden = true; await SKETCH.set(b, 'sketch_from_' + c._im.filename); toast('Взяла наброском');
+};
+$('vAsCost').onclick = async () => {
+  const c = vCells[vIdx], b = await (await fetch(viewUrl(c._im))).blob();
+  $('viewer').hidden = true; COSTUME.set(b, 'cost_from_' + c._im.filename);
+};
 $('vTake').onclick = () => { takeSettings(vCells[vIdx]._meta || {}); $('viewer').hidden = true; };
 $('vAsRef').onclick = async () => { await asRef(vCells[vIdx]); $('viewer').hidden = true; };
 async function vDelete() {
@@ -1059,10 +1117,17 @@ async function vDelete() {
   vIdx = Math.min(vIdx, vCells.length - 1); showV();
 }
 $('vDel').onclick = vDelete;
+$('vFinish').onclick = () => askFinish(vCells[vIdx]);
+$('vBefore').onpointerdown = e => { $('vBefore').setPointerCapture(e.pointerId); vBefore(true); };
+$('vBefore').onpointerup = $('vBefore').onpointercancel = () => vBefore(false);
+segOn('finStr', v => { S.fin.str = v; });
+$('finNo').onclick = () => { $('finDlg').hidden = true; };
+$('finYes').onclick = runFinish;
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('finDlg').hidden) { e.stopImmediatePropagation(); $('finDlg').hidden = true; } }, true);
 $('vMore').onclick = () => {
   const m = vCells[vIdx]._meta || {};
   const b = orderBody({ prompt: m.prompt || $('prompt').value, model: m.model || S.model, loras: m.loras || S.loras.filter(l => l.on),
-                        count: 4, seed: null, ref: m.ref || '', control: m.control || S.control, strength: m.strength != null ? m.strength : S.strength, palette: m.palette || null, haze: m.haze || null, light: m.light || null, shot: m.shot || null, char: m.char || null,
+                        count: 4, seed: null, ref: m.ref || '', control: m.control || S.control, strength: m.strength != null ? m.strength : S.strength, palette: m.palette || null, haze: m.haze || null, light: m.light || null, shot: m.shot || null, char: m.char || null, cost: m.cost || null, sketch: m.sketch || null,
                         format: m.format || S.format, quality: m.quality || S.quality });
   delete b.compare;
   $('viewer').hidden = true; submit(b);
@@ -1080,5 +1145,7 @@ $('viewer').addEventListener('click', e => { if (e.target.id === 'viewer') $('vi
 PALETTE.init({ change: () => { HAZE.draw(); saveSoon(); }, toast, dropZone });
 HAZE.init(saveSoon);
 CHARACTER.init(saveSoon);
+SKETCH.init(saveSoon, () => { renderRef(); });
+COSTUME.init(saveSoon);
 LIGHTS.init(id => { S.light = id; saveSoon(); });
 init();
