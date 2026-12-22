@@ -321,7 +321,8 @@ def draw_graph(o, seed, prefix):
             g[a] = {"class_type": "TextEncodeKrea2OstrisEdit", "inputs": {"clip": ["2", 0], "prompt": t, "vae": ["3", 0], "image1": ["80", 0]}}
             g[b] = {"class_type": "FluxKontextMultiReferenceLatentMethod", "inputs": {"conditioning": [a, 0], "reference_latents_method": "index_timestep_zero"}}
         n = int(o["steps"])
-        k = min(SKETCH.lead(sk, n), max(1, n // 2) if apart else n)
+        more = 1 if cost else 0   # картинка костюма тянет кадр на себя (героиня крупнее, чем на наброске): линии ведут на шаг дольше
+        k = min(SKETCH.lead(sk, n) + more, max(1, n // 2 + more) if apart else n)
         g["8"]["inputs"].update(model=["82", 0], positive=["85", 0], negative=["86", 0])
         if k < n:
             g["87"] = {"class_type": "SplitSigmas", "inputs": {"sigmas": ["62", 0], "step": k}}
