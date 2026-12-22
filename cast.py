@@ -72,9 +72,10 @@ def texts(prompt, descs, points):
 
 def assign(points, faces, W, H):
     """Найденные лица [(x, y, w, h, …)] -> уточнённые точки. Лиц меньше двух — точки остаются как были."""
-    if len(faces) < 2:
+    faces = sorted(faces, key=lambda f: -f[2] * f[3])[:2]
+    if len(faces) < 2 or faces[1][2] * faces[1][3] < 0.2 * faces[0][2] * faces[0][3]:   # второе «лицо» втрое меньше — не герой
         return points
-    c = [(float((f[0] + f[2] / 2) / W), float((f[1] + f[3] / 2) / H)) for f in sorted(faces, key=lambda f: -f[2] * f[3])[:2]]
+    c = [(float((f[0] + f[2] / 2) / W), float((f[1] + f[3] / 2) / H)) for f in faces]
     d = lambda a, b: math.hypot((a[0] - b[0]) * W, (a[1] - b[1]) * H)
     if d(points[0], c[0]) + d(points[1], c[1]) > d(points[0], c[1]) + d(points[1], c[0]):
         c.reverse()
@@ -354,7 +355,7 @@ if READY:
             out = []
             H, W = image.shape[1:3]
             try:
-                faces = character._detect(Image.fromarray((image[0].cpu().numpy() * 255).clip(0, 255).astype("uint8")).convert("RGB"))
+                faces = character.detect_all(Image.fromarray((image[0].cpu().numpy() * 255).clip(0, 255).astype("uint8")).convert("RGB"))
             except Exception as e:
                 print("[krea-studio] двое: лица не искались:", e)
                 faces = []
