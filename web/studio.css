@@ -261,3 +261,32 @@ input[type=range] { accent-color: var(--brand); padding: 0; background: transpar
 .gm .row { align-items: center; white-space: nowrap; gap: 8px; }
 .gm:first-child { width: 270px; }
 .gx { white-space: nowrap; }
+
+/* ---------- палитра ---------- */
+#palBody { display: grid; gap: 9px; }
+#palCard .h:first-child:last-child, #palCard:has(#palBody[hidden]) .h { margin-bottom: 0; }
+#palCard.over { border-color: var(--brand); background: var(--brand-soft); }
+#palBody canvas { display: block; width: 100%; border-radius: 8px; cursor: crosshair; touch-action: none; }
+#palBody #palLamp { margin: 0 auto; border: 1px solid var(--line-2); }
+#palBody [hidden] { display: none; }
+.palPick { display: grid; gap: 6px; }
+.palSw { display: flex; gap: 5px; }
+.sw { position: relative; flex: 1; min-width: 0; height: 38px; padding: 0; border: 1px solid var(--line-2); border-radius: 9px; }
+.sw.on { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--brand); }
+.sw span { position: absolute; left: 0; right: 0; bottom: 2px; font-size: 10.5px; }
+.sw i { position: absolute; top: -6px; right: -4px; width: 17px; height: 17px; border-radius: 50%; background: #2a252f; color: var(--ink-2); font: 13px/16px sans-serif; opacity: 0; z-index: 1; }
+.sw:hover i { opacity: 1; } .sw i:hover { color: #fff; background: var(--danger); }
+.sw.add { flex: 0 0 34px; background: var(--chip); color: var(--ink-2); }
+.sw.add:hover { border-color: var(--brand); color: var(--ink); }
+.palTools input { width: 70px; margin-left: auto; padding: 2px 7px; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.palTools { gap: 5px; }
+.palTools .mini { white-space: nowrap; padding: 2px 6px; }
+.palSets { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; }
+.palSets button { height: 22px; border-radius: 7px; border: 1px solid var(--line-2); padding: 0; }
+.palSets button:hover { border-color: #fff; }
+#palBody .slider { margin-top: 0; }
+.palChip { display: inline-flex; align-items: center; gap: 3px; }
+.palChip i { width: 11px; height: 11px; border-radius: 3px; border: 1px solid rgba(255,255,255,.2); }
+.hzRow { display: grid; grid-template-columns: auto 104px 1fr; gap: 8px; align-items: center; margin-top: 6px; font-size: 13px; }
+.hzRow input:disabled { opacity: .3; }
+#hzMap { display: block; margin: 10px auto 0; border-radius: 8px; border: 1px solid var(--line-2); cursor: grab; touch-action: none; }

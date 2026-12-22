@@ -58,6 +58,43 @@
     <div class="hint" id="lorasEmpty">Без лор.</div>
   </section>
 
+  <section class="card" id="palCard">
+    <div class="h">🎨 Палитра <button class="tg" id="palOn" title="Включить / выключить палитру, не стирая цвета"></button></div>
+    <div id="palBody">
+      <div class="seg full" id="palMode">
+        <button data-v="color" class="on" title="Гамма всей картинки: выбранные цвета разойдутся по фону, свету и теням">Общий цвет</button>
+        <button data-v="light" title="Цвет лампы, откуда она светит, и цвет теней">Свет</button>
+      </div>
+      <canvas id="palLamp" title="Веди мышкой: откуда светит лампа" hidden></canvas>
+      <div class="palSw" id="palSw"></div>
+      <div class="palPick">
+        <canvas id="palSV" title="Насыщенность и яркость"></canvas>
+        <canvas id="palHue" title="Оттенок"></canvas>
+      </div>
+      <div class="line palTools">
+        <button class="mini" id="palEye" title="Взять цвет с любого места экрана: из рефа, из Проявки, откуда угодно">💧 Пипетка</button>
+        <button class="mini" id="palFrom" title="Взять цвета с картинки. Её можно и просто бросить на эту карточку">🖼 С картинки</button>
+        <input id="palHex" maxlength="7" spellcheck="false" title="Код цвета, как в Фотошопе">
+      </div>
+      <div class="palSets" id="palSets"></div>
+      <label class="slider" title="Слабее: Krea свободнее в цвете. Сильнее: гамма держится жёстче, но может подвинуть и композицию">
+        <span>Сила</span>
+        <input type="range" id="palStr" min="0" max="1" step="0.05" value="0.6">
+        <output id="palStrOut">0.60</output>
+      </label>
+    </div>
+    <input type="file" id="palFile" accept="image/*" hidden>
+  </section>
+
+  <section class="card" id="hazeCard">
+    <div class="h">🌫 Дымка</div>
+    <div class="hzRow"><button class="tg" id="hzBackOn"></button><span title="За героями: смягчает фон, добавляет воздуха">Задний план</span>
+      <input type="range" id="hzBackAmt" min="0" max="1" step="0.05" title="Густота"></div>
+    <div class="hzRow"><button class="tg" id="hzFrontOn"></button><span title="Перед героями, у самой камеры">Передний план</span>
+      <input type="range" id="hzFrontAmt" min="0" max="1" step="0.05" title="Густота"></div>
+    <canvas id="hzMap" title="Перетащи кружок: где дымка гуще всего" hidden></canvas>
+  </section>
+
   <section class="card" id="refCard">
     <div class="h">Реф на позу <button class="mini" id="refClear" hidden>убрать</button></div>
     <div class="drop" id="refDrop" tabindex="0" title="Перетащи картинку, вставь Ctrl+V или кликни">
@@ -213,6 +250,7 @@
 
 <div class="toast" id="toast" hidden></div>
 <input type="file" id="anyFile" accept="image/*" hidden>
+<script src="/krea/static/palette.js"></script>
 <script src="/krea/static/studio.js"></script>
 </body>
 </html>

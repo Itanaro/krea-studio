@@ -7,6 +7,7 @@ const DEF = {
   loras: [{ name: 'albron-v1-krea2-krea-2-base-epoch-08.safetensors', weight: 0.9, on: true }],
   preset: 'nova-albron', ref: null, control: 'depth', strength: 1, format: '3:4', quality: '2k', count: 4,
   seed: '', steps: '', cfg: '', negative: '', mode: 'draw', prompt: '',
+  pal: PALETTE.def(), haze: HAZE.def(),
   cmp: { loras: ['albron-v1-krea2-krea-2-base-epoch-08.safetensors'], weights: '0, 0.3, 0.6, 0.9, 1.2', seeds: 1 },
 };
 const FMT = { '3:4': [1536, 2048], '4:3': [2048, 1536], '16:9': [2048, 1152], '9:16': [1152, 2048], '1:1': [2048, 2048], '2:3': [1376, 2048], '3:2': [2048, 1376] };
@@ -297,6 +298,7 @@ function curSize() {
     f = Object.keys(FMT).reduce((a, b) => Math.abs(FMT[b][0] / FMT[b][1] - r) < Math.abs(FMT[a][0] / FMT[a][1] - r) ? b : a);
   }
   let [w, h] = FMT[f] || FMT['3:4'];
+  PALETTE.aspect(w / h); HAZE.draw();
   if (S.quality === '1k') { w /= 2; h /= 2; }
   return [w, h, f];
 }
@@ -322,6 +324,7 @@ function orderBody(extra = {}) {
     seed: S.seed === '' ? null : +S.seed, steps: S.steps === '' ? null : +S.steps, cfg: S.cfg === '' ? null : +S.cfg,
     negative: S.negative || null,
     ref: S.ref && isTurbo(S.model) ? S.ref.name : '', control: S.control, strength: +S.strength,
+    palette: PALETTE.order(S.pal), haze: HAZE.order(S.haze),
   };
   if (S.mode === 'compare') b.compare = { loras: S.cmp.loras.filter(Boolean), weights: cmpWeights(), seeds: S.cmp.seeds };
   return Object.assign(b, extra);
@@ -334,7 +337,7 @@ async function submit(body) {
   try {
     const r = await api('/krea/api/queue', body);
     const meta = { prompt: body.prompt, model: body.model, loras: body.loras, w: r.w, h: r.h, format: r.format, ref: body.ref,
-                   control: body.control, strength: body.strength, compare: !!body.compare, quality: body.quality };
+                   control: body.control, strength: body.strength, palette: body.palette, haze: body.haze, compare: !!body.compare, quality: body.quality };
     const g = makeGroup(meta, true);
     r.ids.forEach((id, i) => {
       const cell = waitCell(g, r.w, r.h, (r.labels || [])[i] || '');
@@ -432,6 +435,8 @@ function makeGroup(m, fresh) {
   left.appendChild(el('div', 'gprompt', m.prompt || ''));
   const chips = el('div', 'chips');
   for (const c of chipsFor(m)) chips.appendChild(el('span', 'chip', c));
+  if (m.palette) chips.appendChild(PALETTE.chip(m.palette));
+  if (m.haze) chips.appendChild(el('span', 'chip', HAZE.label(m.haze)));
   left.appendChild(chips);
   left.firstChild.title = 'Клик — вставить этот промпт';
   left.firstChild.onclick = () => { setPrompt(m.prompt || ''); toast('Промпт вставлен (прежний — Ctrl+Z)'); };
@@ -442,7 +447,7 @@ function makeGroup(m, fresh) {
   const again = el('button', 'mini', 'Ещё раз');
   again.title = 'Нарисовать столько же с новыми сидами';
   again.onclick = () => submit(orderBody({ prompt: m.prompt || '', model: m.model || S.model, loras: m.loras || [], seed: null,
-    ref: m.ref || '', control: m.control || 'depth', strength: m.strength != null ? m.strength : 1,
+    ref: m.ref || '', control: m.control || 'depth', strength: m.strength != null ? m.strength : 1, palette: m.palette || null, haze: m.haze || null,
     format: m.format || S.format, quality: m.quality || S.quality, count: Math.max(1, g.querySelectorAll('.cell').length) , compare: undefined }));
   if (!m.compare) btns.append(again);
   btns.append(reuse);
@@ -516,6 +521,9 @@ function takeSettings(m) {
   if (m.quality) { S.quality = m.quality; segSet('quality', m.quality); }
   if (m.control) S.control = m.control;
   if (m.strength != null) S.strength = m.strength;
+  if (m.palette) Object.assign(S.pal, JSON.parse(JSON.stringify(m.palette))); else S.pal.on = false;
+  S.haze = HAZE.from(m.haze);
+  PALETTE.show(S.pal); HAZE.show(S.haze);
   S.preset = '';
   fillModels(); renderLoras(); fillPresets(); renderRef(); saveSoon();
   toast('Настройки взяты' + (m.seed ? ' (сид ' + m.seed + ' — впиши, если нужен тот же)' : ''));
@@ -831,6 +839,7 @@ async function init() {
     saved = await api('/krea/api/settings') || {};
     S = Object.assign(JSON.parse(JSON.stringify(DEF)), saved || {});
     S.cmp = Object.assign({}, DEF.cmp, S.cmp || {});
+    S.pal = Object.assign(PALETTE.def(), S.pal || {}); S.haze = HAZE.from(S.haze);
   } catch (e) { $('offline').hidden = false; setTimeout(init, 3000); return; }
   if (!INFO.models.includes(S.model) && INFO.models.length) S.model = INFO.models.find(isTurbo) || INFO.models[0];
   // лоры, которых нет на диске (у коллег может не быть Albron), — убираем, иначе ComfyUI откажет весь заказ
@@ -842,7 +851,7 @@ async function init() {
   // первый запуск на карте меньше 16 ГБ — по умолчанию 1K (2K там рисует в разы дольше)
   if (!saved || !saved.quality) { if (INFO.vram_mb && INFO.vram_mb < 15000) S.quality = '1k'; }
   $('prompt').value = S.prompt || '';
-  fillModels(); renderLoras(); fillPresets(); renderRef();
+  fillModels(); renderLoras(); fillPresets(); renderRef(); PALETTE.show(S.pal); HAZE.show(S.haze);
   segSet('format', S.format); segSet('quality', S.quality); segSet('mode', S.mode); segSet('cmpSeeds', S.cmp.seeds);
   $('count').textContent = S.count; $('seed').value = S.seed; seedUi(); $('steps').value = S.steps; $('cfg').value = S.cfg; $('negative').value = S.negative;
   $('cmpWeights').value = S.cmp.weights; renderCmpLoras();
@@ -1031,7 +1040,7 @@ $('vDel').onclick = vDelete;
 $('vMore').onclick = () => {
   const m = vCells[vIdx]._meta || {};
   const b = orderBody({ prompt: m.prompt || $('prompt').value, model: m.model || S.model, loras: m.loras || S.loras.filter(l => l.on),
-                        count: 4, seed: null, ref: m.ref || '', control: m.control || S.control, strength: m.strength != null ? m.strength : S.strength,
+                        count: 4, seed: null, ref: m.ref || '', control: m.control || S.control, strength: m.strength != null ? m.strength : S.strength, palette: m.palette || null, haze: m.haze || null,
                         format: m.format || S.format, quality: m.quality || S.quality });
   delete b.compare;
   $('viewer').hidden = true; submit(b);
@@ -1046,4 +1055,6 @@ document.addEventListener('keydown', e => {
 });
 $('viewer').addEventListener('click', e => { if (e.target.id === 'viewer') $('viewer').hidden = true; });
 
+PALETTE.init({ change: () => { HAZE.draw(); saveSoon(); }, toast, dropZone });
+HAZE.init(saveSoon);
 init();
