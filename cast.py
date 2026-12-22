@@ -55,7 +55,7 @@ def places(points):
 
 
 def _low(d):
-    return d[0].lower() + d[1:] if d else d
+    return d[0].lower() + d[1:] if d.split(" ")[0] in ("A", "An", "The") else d
 
 
 def texts(prompt, descs, points):
@@ -74,7 +74,7 @@ def assign(points, faces, W, H):
     """Найденные лица [(x, y, w, h, …)] -> уточнённые точки. Лиц меньше двух — точки остаются как были."""
     if len(faces) < 2:
         return points
-    c = [((f[0] + f[2] / 2) / W, (f[1] + f[3] / 2) / H) for f in sorted(faces, key=lambda f: -f[2] * f[3])[:2]]
+    c = [(float((f[0] + f[2] / 2) / W), float((f[1] + f[3] / 2) / H)) for f in sorted(faces, key=lambda f: -f[2] * f[3])[:2]]
     d = lambda a, b: math.hypot((a[0] - b[0]) * W, (a[1] - b[1]) * H)
     if d(points[0], c[0]) + d(points[1], c[1]) > d(points[0], c[1]) + d(points[1], c[0]):
         c.reverse()
