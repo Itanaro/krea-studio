@@ -191,6 +191,11 @@ def draw_graph(o, seed, prefix):
     use_pose = bool(ref) and control in ("pose", "both")
     use_depth = bool(ref) and control in ("depth", "both")
     apart = lines and bool(char or cost or use_pose)
+    descs = [COST.wear(char["desc"], cost) if cost else char["desc"], char["two"]["desc"]] if duo else []
+    # мужчина и женщина: сначала черновик без картинок, потом герои поверх него (см. cast.py, sides). С рефом и наброском кто где — уже решено
+    left = CAST.sides(descs, char["points"]) if duo and PAL and not ref and not sk else ""
+    if left and not zoom and fw * fh > 1.6e6:
+        o = dict(o, w=fw // 2, h=fh // 2)
     g = {
         "1": {"class_type": "UNETLoader", "inputs": {"unet_name": model, "weight_dtype": "default"}},
         "2": {"class_type": "CLIPLoader", "inputs": {"clip_name": TE, "type": "krea2", "device": "default"}},
@@ -220,7 +225,7 @@ def draw_graph(o, seed, prefix):
         nid = str(400 + i)
         g[nid] = {"class_type": "LoraLoaderModelOnly", "inputs": {"model": m, "lora_name": l["name"], "strength_model": float(l.get("weight", 1.0))}}
         m = [nid, 0]
-        if apart:   # место рефа одно: первые шаги его занимают линии, потом — герой, костюм или скелет
+        if apart or left:   # место рефа одно: первые шаги его занимают линии, потом — герой, костюм или скелет
             g[str(450 + i)] = {"class_type": "LoraLoaderModelOnly", "inputs": dict(g[nid]["inputs"], model=m_lines)}
             m_lines = [str(450 + i), 0]
     m_plain = m
@@ -240,7 +245,7 @@ def draw_graph(o, seed, prefix):
         haze = dict(haze, map=False) if haze else None
     own = []
     if duo:
-        text, own = CAST.texts(o["prompt"], [COST.wear(char["desc"], cost) if cost else char["desc"], char["two"]["desc"]], char["points"])
+        text, own = CAST.texts(o["prompt"], descs, char["points"])
     else:
         text = CHAR.compose(o["prompt"], char) if char else o["prompt"]
         if cost:
@@ -329,6 +334,12 @@ def draw_graph(o, seed, prefix):
             g["87"] = {"class_type": "SplitSigmas", "inputs": {"sigmas": ["62", 0], "step": k}}
             g["8"]["inputs"]["sigmas"] = ["87", 0]
             g["88"] = dict(g["8"], inputs=dict(g["8"]["inputs"], model=m, positive=pos, negative=ng, add_noise=False, sigmas=["87", 1], latent_image=["8", 0]))
+    if left:
+        said = CAST.draft(o["prompt"], descs)
+        said = SHOT.frame(said, shot, tail) if shot else said + tail
+        g["100"] = {"class_type": "CLIPTextEncode", "inputs": {"clip": ["2", 0], "text": said}}
+        g["101"] = {"class_type": "CLIPTextEncode", "inputs": {"clip": ["2", 0], "text": neg}}
+        g["8"]["inputs"].update(model=m_lines, positive=["100", 0], negative=["101", 0])
     g["9"] = {"class_type": "VAEDecode", "inputs": {"samples": ["88" if "88" in g else "8", 0], "vae": ["3", 0]}}
     if big:
         g["90"] = {"class_type": "ImageScale", "inputs": {"image": ["9", 0], "upscale_method": "lanczos", "width": fw, "height": fh, "crop": "disabled"}}
@@ -338,9 +349,25 @@ def draw_graph(o, seed, prefix):
             "model": m_plain, "add_noise": True, "noise_seed": seed + 1, "cfg": float(o["cfg"]), "positive": pos, "negative": ng,
             "sampler": ["63", 0], "sigmas": ["92", 0], "latent_image": ["91", 0]}}
         g["94"] = {"class_type": "VAEDecode", "inputs": {"samples": ["93", 0], "vae": ["3", 0]}}
+    seen = ["9", 0]
+    if left:
+        g["102"] = {"class_type": "KreaStudioCastSide", "inputs": {"clip": ["2", 0], "image": seen, "left": left}}
+        seen = ["102", 0]
+    if left and not zoom:
+        if o["w"] != fw:
+            g["103"] = {"class_type": "ImageScale", "inputs": {"image": seen, "upscale_method": "lanczos", "width": fw, "height": fh, "crop": "disabled"}}
+            seen = ["103", 0]
+        g["104"] = {"class_type": "KreaStudioCastSeat", "inputs": {"cond": pos, "image": seen}}
+        g["105"] = {"class_type": "VAEEncode", "inputs": {"pixels": seen, "vae": ["3", 0]}}
+        g["106"] = {"class_type": "ManualSigmas", "inputs": {"sigmas": PAL.sigmas(CAST.SIGMA, max(4, round(int(o["steps"]) * CAST.SIGMA)))}}
+        g["107"] = {"class_type": "KSamplerSelect", "inputs": {"sampler_name": "euler"}}
+        g["108"] = {"class_type": "SamplerCustom", "inputs": {
+            "model": m, "add_noise": True, "noise_seed": seed + 1, "cfg": float(o["cfg"]), "positive": ["104", 0], "negative": ng,
+            "sampler": ["107", 0], "sigmas": ["106", 0], "latent_image": ["105", 0]}}
+        g["109"] = {"class_type": "VAEDecode", "inputs": {"samples": ["108", 0], "vae": ["3", 0]}}
     if zoom:
         # по пояс и ближе: вырезаем кадр от найденных лиц, увеличиваем и дорисовываем (см. shot.py)
-        g["70"] = {"class_type": "KreaStudioShotCrop", "inputs": {"image": ["9", 0], "shot": shot}}
+        g["70"] = {"class_type": "KreaStudioShotCrop", "inputs": {"image": seen, "shot": shot}}
         g["71"] = {"class_type": "ImageScale", "inputs": {"image": ["70", 0], "upscale_method": "lanczos", "width": fw, "height": fh, "crop": "disabled"}}
         g["72"] = {"class_type": "VAEEncode", "inputs": {"pixels": ["71", 0], "vae": ["3", 0]}}
         if duo:   # кадр сдвинулся: чья где половина — по лицам на вырезке
@@ -352,8 +379,8 @@ def draw_graph(o, seed, prefix):
             "model": m, "add_noise": True, "noise_seed": seed + 1, "cfg": float(o["cfg"]), "positive": pos, "negative": ng,
             "sampler": ["74", 0], "sigmas": ["73", 0], "latent_image": ["72", 0]}}
         g["76"] = {"class_type": "VAEDecode", "inputs": {"samples": ["75", 0], "vae": ["3", 0]}}
-        g["77"] = {"class_type": "KreaStudioShotPick", "inputs": {"image": ["9", 0], "crop": ["70", 0], "always": o["w"] != fw, "refined": ["76", 0]}}
-    g["10"] = {"class_type": "SaveImage", "inputs": {"images": ["94" if big else "77" if zoom else "9", 0], "filename_prefix": prefix}}
+        g["77"] = {"class_type": "KreaStudioShotPick", "inputs": {"image": seen, "crop": ["70", 0], "always": bool(left) or o["w"] != fw, "refined": ["76", 0]}}
+    g["10"] = {"class_type": "SaveImage", "inputs": {"images": ["94" if big else "77" if zoom else "109" if left else "9", 0], "filename_prefix": prefix}}
     return g
 
 

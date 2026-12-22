@@ -31,7 +31,13 @@ except Exception as e:   # не ComfyUI или другая версия — с�
     print("[krea-studio] cast.py выключен:", e)
     READY = False
 
+SIGMA = 0.88   # мужчина и женщина: герои ложатся поверх черновика с этого шума (0.75 — ближе к черновику, см. sides)
 APART = 0.0   # доля первых слоёв, где половины кадра не видят друг друга
+
+
+# просьба целиком, с началом ответа: так Qwen отвечает одним словом, а не рассуждает
+SIDE_ASK = ("<|im_start|>user\n<|vision_start|><|image_pad|><|vision_end|>Two people are in this picture. "
+            "Is the person on the {0} a man or a woman?<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\nThe person on the {0} is a")
 
 
 # ------------------------------------------------------------------ места и слова
@@ -82,6 +88,32 @@ def texts(prompt, descs, points):
     common = (side[0].upper() + side[1:] + ". " if side else "") + p
     own = [f"{p} The person {pl[i]} is {_low(d[i]) or 'the character from the picture'}." for i in range(2)]
     return common, own
+
+
+def _sex(desc):
+    n = who(desc)
+    return "" if not n else "woman" if re.search(r"wom|girl|lady", n) else "man"
+
+
+def sides(descs, points):
+    """Нужен ли черновик: -> кто слева («man» или «woman») или "".
+    Мужчину и женщину Krea сажает так, как привыкла (в танце женщина слева), и слова про стороны её не перебивают:
+    героям доставались чужие тела. Поэтому сначала рисуем черновик без картинок, смотрим, кто где (KreaStudioCastSide),
+    если наоборот — отражаем, и только потом кладём героев."""
+    a, b = (_sex(x) for x in descs)
+    return (a if points[0][0] < points[1][0] else b) if a and b and a != b and places(points)[0] in ("on the left", "on the right") else ""
+
+
+def draft(prompt, descs):
+    """Промпт черновика: сцена и внешность обоих, без сторон."""
+    p = prompt.strip()
+    return p + ("" if p[-1:] in ".!?" else ".") + "".join(f" The {_sex(x)} is {_low(x.strip().rstrip('.'))}." for x in descs)
+
+
+def mirrored(left, says):
+    """left — кто должен быть слева; says — что описывалка ответила про левого и про правого. Отражаем, только если оба ответа против."""
+    got = [(re.match(r"\W*(woman|man)\b", t or "", re.I) or [None, ""])[1].lower() for t in says]
+    return bool(got[0] and got[1] and got[0] != got[1] and got[0] != left)
 
 
 def assign(points, faces, W, H):
@@ -382,4 +414,25 @@ if READY:
                 out.append([t, d])
             return (out,)
 
-    NODES = {"KreaStudioCastModel": CastModel, "KreaStudioCastText": CastText, "KreaStudioCastSeat": CastSeat}
+    class CastSide:
+        """Узел: описывалка (Qwen3-VL самой Креи) смотрит, мужчина слева или женщина; если наоборот — отражаем черновик."""
+        CATEGORY, FUNCTION, RETURN_TYPES = "krea_studio", "run", ("IMAGE",)
+
+        @classmethod
+        def INPUT_TYPES(cls):
+            return {"required": {"clip": ("CLIP",), "image": ("IMAGE",), "left": (["man", "woman"],)}}
+
+        def run(self, clip, image, left):
+            says = []
+            try:
+                for s in ("left", "right"):
+                    t = clip.tokenize(SIDE_ASK.format(s), image=image, min_length=1, thinking=False)
+                    says.append(clip.decode(clip.generate(t, do_sample=False, max_length=8)))
+            except Exception as e:
+                print("[krea-studio] двое: не вышло посмотреть, кто где:", e)
+                return (image,)
+            flip = mirrored(left, says)
+            print(f"[krea-studio] двое: слева нужен {left}, на черновике {[t.strip()[:12] for t in says]}{' — отражаю' if flip else ''}")
+            return (torch.flip(image, dims=[2]) if flip else image,)
+
+    NODES = {"KreaStudioCastSide": CastSide, "KreaStudioCastModel": CastModel, "KreaStudioCastText": CastText, "KreaStudioCastSeat": CastSeat}

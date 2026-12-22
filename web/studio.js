@@ -159,7 +159,7 @@ function perFrame(model, quality, ref, exact) {
 }
 function rememberSpeed(meta, sec) {
   if (meta && meta.finish) return;
-  if (meta && twoPass(meta.shot)) return;   // два прохода — не портим замеры обычного кадра
+  if (meta && (twoPass(meta.shot) || (meta.char && meta.char.two))) return;   // два прохода — не портим замеры обычного кадра
   if (!meta || !meta.model || !(sec > 2) || sec > 3600) return;
   let m = {}; try { m = JSON.parse(localStorage.getItem(SPEED_KEY) || '{}'); } catch (e) { /* */ }
   const k = speedKey(meta.model, meta.quality || '2k', !!meta.ref);
@@ -316,7 +316,7 @@ function sizeHint() {
   const per = measured || (isTurbo(S.model) ? (ref ? 50 : 40) : 270) * (S.quality === '1k' ? 0.35 : 1);
   const sk = SKETCH.active();
   $('shotRow').classList.toggle('dim', ref || sk); $('shotHint').hidden = !ref && !sk; $('shotHint').textContent = 'кадрирование задаёт ' + (sk ? 'набросок' : 'реф');
-  const zoom = !ref && !sk && twoPass(S.shot) ? (S.quality === '1k' ? 1.7 : 1.2) : 1;
+  const zoom = !ref && !sk && (twoPass(S.shot) || (CHARACTER.order() || {}).two) ? (S.quality === '1k' ? 1.7 : 1.2) : 1;
   const n = S.mode === 'compare' ? cmpWeights().length * S.cmp.seeds * Math.max(1, S.cmp.loras.length) : S.count;
   const sec = Math.round(per * n * zoom);
   $('sizeHint').textContent = `${w}×${h}${S.format === 'ref' ? ' (' + f + (SKETCH.size() ? ' как у наброска)' : ' как у рефа)') : ''} · ${n} шт. ≈ ${sec < 90 ? sec + ' с' : Math.round(sec / 60) + ' мин'}`;
