@@ -131,8 +131,7 @@ const PALETTE = (() => {
   }
   function draw(live) {
     q('palOn').classList.toggle('on', !!P.on);
-    q('palBody').hidden = !P.on;
-    if (!P.on) return;
+    q('palBody').classList.toggle('idle', !P.on); UI.sync();   // выключена — цвета видны, тронешь — включится
     for (const b of q('palMode').children) b.classList.toggle('on', b.dataset.v === P.mode);
     q('palLamp').hidden = P.mode !== 'light';
     if (P.mode === 'light') drawLamp();
@@ -238,6 +237,7 @@ const HAZE = (() => {
     c.fillStyle = g; c.fillRect(-1, -1, 2, 2); c.restore();
   }
   function draw() {
+    UI.sync();
     for (const [k, K] of KEYS) { q('hz' + K + 'On').classList.toggle('on', Z[k].on); q('hz' + K + 'Amt').value = Z[k].amount; q('hz' + K + 'Amt').disabled = !Z[k].on; }
     const any = Z.back.on || Z.front.on;
     q('hzMap').hidden = !any; if (!any) return;
@@ -281,7 +281,7 @@ const LIGHTS = (() => {
   function show(id) {
     cur = LIST.some(x => x[0] === id) ? id : '';
     for (const b of q('ltGrid').children) b.classList.toggle('on', b.dataset.v === cur);
-    q('ltNow').textContent = cur ? name(cur) : 'из промпта'; q('ltNow').classList.toggle('on', !!cur);
+    q('ltNow').textContent = cur ? name(cur) : 'из промпта'; q('ltNow').classList.toggle('on', !!cur); UI.sync();
   }
   function init(change) {
     LIST.forEach(([id, n], i) => {

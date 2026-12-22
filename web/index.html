@@ -8,394 +8,467 @@
 <link rel="stylesheet" href="/krea/static/studio.css">
 </head>
 <body>
+<!-- значки Lucide (lucide.dev), лицензия ISC -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<symbol id="i-user-round" viewBox="0 0 24 24"><circle cx="12" cy="8" r="5" /><path d="M20 21a8 8 0 0 0-16 0" /></symbol>
+<symbol id="i-shirt" viewBox="0 0 24 24"><path d="M20.38 3.46 16 2a4 4 0 0 1-8 0L3.62 3.46a2 2 0 0 0-1.34 2.23l.58 3.47a1 1 0 0 0 .99.84H6v10c0 1.1.9 2 2 2h8a2 2 0 0 0 2-2V10h2.15a1 1 0 0 0 .99-.84l.58-3.47a2 2 0 0 0-1.34-2.23z" /></symbol>
+<symbol id="i-person-standing" viewBox="0 0 24 24"><circle cx="12" cy="5" r="1" /><path d="m9 20 3-6 3 6" /><path d="m6 8 6 2 6-2" /><path d="M12 10v4" /></symbol>
+<symbol id="i-pencil-line" viewBox="0 0 24 24"><path d="M12 20h9" /><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z" /><path d="m15 5 3 3" /></symbol>
+<symbol id="i-lightbulb" viewBox="0 0 24 24"><path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5" /><path d="M9 18h6" /><path d="M10 22h4" /></symbol>
+<symbol id="i-palette" viewBox="0 0 24 24"><circle cx="13.5" cy="6.5" r=".5" fill="currentColor" /><circle cx="17.5" cy="10.5" r=".5" fill="currentColor" /><circle cx="8.5" cy="7.5" r=".5" fill="currentColor" /><circle cx="6.5" cy="12.5" r=".5" fill="currentColor" /><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z" /></symbol>
+<symbol id="i-cloud-fog" viewBox="0 0 24 24"><path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242" /><path d="M16 17H7" /><path d="M17 21H9" /></symbol>
+<symbol id="i-layers" viewBox="0 0 24 24"><path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z" /><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65" /><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65" /></symbol>
+<symbol id="i-folder-open" viewBox="0 0 24 24"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2" /></symbol>
+<symbol id="i-library" viewBox="0 0 24 24"><path d="m16 6 4 14" /><path d="M12 6v14" /><path d="M8 8v12" /><path d="M4 4v16" /></symbol>
+<symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18" /><path d="m6 6 12 12" /></symbol>
+<symbol id="i-sparkles" viewBox="0 0 24 24"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z" /><path d="M20 3v4" /><path d="M22 5h-4" /><path d="M4 17v2" /><path d="M5 18H3" /></symbol>
+<symbol id="i-copy" viewBox="0 0 24 24"><rect width="14" height="14" x="8" y="8" rx="2" ry="2" /><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" /></symbol>
+<symbol id="i-trash-2" viewBox="0 0 24 24"><path d="M3 6h18" /><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" /><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" /><line x1="10" x2="10" y1="11" y2="17" /><line x1="14" x2="14" y1="11" y2="17" /></symbol>
+<symbol id="i-lock" viewBox="0 0 24 24"><rect width="18" height="11" x="3" y="11" rx="2" ry="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" /></symbol>
+<symbol id="i-lock-open" viewBox="0 0 24 24"><rect width="18" height="11" x="3" y="11" rx="2" ry="2" /><path d="M7 11V7a5 5 0 0 1 9.9-1" /></symbol>
+<symbol id="i-ellipsis" viewBox="0 0 24 24"><circle cx="12" cy="12" r="1" /><circle cx="19" cy="12" r="1" /><circle cx="5" cy="12" r="1" /></symbol>
+<symbol id="i-chevron-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" /></symbol>
+<symbol id="i-chevron-left" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6" /></symbol>
+<symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6" /></symbol>
+<symbol id="i-scroll-text" viewBox="0 0 24 24"><path d="M15 12h-5" /><path d="M15 8h-5" /><path d="M19 17V5a2 2 0 0 0-2-2H4" /><path d="M8 21h12a2 2 0 0 0 2-2v-1a1 1 0 0 0-1-1H11a1 1 0 0 0-1 1v1a2 2 0 1 1-4 0V5a2 2 0 1 0-4 0v2a1 1 0 0 0 1 1h3" /></symbol>
+<symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14" /><path d="M12 5v14" /></symbol>
+<symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0" /><circle cx="12" cy="12" r="3" /></symbol>
+<symbol id="i-pipette" viewBox="0 0 24 24"><path d="m2 22 1-1h3l9-9" /><path d="M3 21v-3l9-9" /><path d="m15 6 3.4-3.4a2.1 2.1 0 1 1 3 3L18 9l.4.4a2.1 2.1 0 1 1-3 3l-3.8-3.8a2.1 2.1 0 1 1 3-3l.4.4Z" /></symbol>
+<symbol id="i-image" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2" ry="2" /><circle cx="9" cy="9" r="2" /><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" /></symbol>
+<symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8" /><path d="m21 21-4.3-4.3" /></symbol>
+<symbol id="i-eraser" viewBox="0 0 24 24"><path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21" /><path d="M22 21H7" /><path d="m5 11 9 9" /></symbol>
+<symbol id="man" viewBox="0 0 40 64" overflow="visible"><circle cx="20" cy="8" r="5"/><path d="M20 14.5c-5.5 0-9 2.6-9.6 7L9 35c-.2 2 2.6 2.6 3 .6l1.600-9.600 1 11L13 60c0 2.600 4 2.800 4.400.200L20 41l2.600 19.200c.4 2.600 4.400 2.400 4.400-.200L25.400 37l1-11L28 35.600c.4 2 3.200 1.400 3-.600L29.600 21.500c-.600-4.400-4.100-7-9.600-7z"/></symbol>
+</defs></svg>
 
 <!-- ============ шапка ============ -->
 <header class="top">
-  <div class="brand">
-    <div class="logo">K</div>
-    <div>
-      <div class="ttl">Krea студия</div>
-      <div class="sub" id="engine">на связи</div>
+  <div class="logo">K</div>
+  <div class="ttl">Krea студия</div>
+
+  <button class="btn upd" id="updBtn" hidden title="Вышла новая версия студии">Обновить</button>
+
+  <div class="pw">
+    <button class="pill" id="gpu" data-pop="gpuPop" title="Видеокарта: сколько памяти занято, освободить">
+      <span class="dot"></span><span id="engine">на связи</span><span class="sep"></span><span class="num" id="vram">—</span>
+    </button>
+    <div class="pop right" id="gpuPop" hidden>
+      <div class="popT"><b id="gpuName">—</b><span class="k" id="gpuTemp"></span></div>
+      <div class="gm">
+        <div class="row"><span>Видеопамять</span><b id="vramPct"></b></div>
+        <div class="meter"><i id="vramKrea"></i><i id="vramBar"></i></div>
+        <div class="legend"><span class="lk"><span>Krea</span> <b id="vramK">—</b></span><span class="lo"><span>другие программы</span> <b id="vramO">—</b></span></div>
+      </div>
+      <div class="gm">
+        <div class="row"><span>Загрузка</span><b id="util">—</b></div>
+        <div class="meter util"><i id="utilBar"></i></div>
+      </div>
+      <button class="btn ghost wide" id="vramFree">Освободить видеопамять</button>
+      <div class="hint">Выгрузит модели Krea, например перед Стейблом или Фотошопом. Следующий кадр начнётся на несколько секунд дольше.</div>
     </div>
   </div>
-  <div class="gpu" id="gpu" title="Видеокарта: сколько памяти занято и насколько она сейчас загружена">
-    <div class="gm">
-      <div class="row"><span>Видеопамять <button class="mini tiny" id="vramFree" title="Выгрузить модели Krea из видеокарты (например, перед Стейблом или ФШ). Следующий кадр загрузит их заново — это несколько секунд.">освободить</button></span><b id="vram">—</b></div>
-      <div class="meter"><i id="vramKrea"></i><i id="vramBar"></i></div>
+  <button class="btn quiet" id="openRoot" title="Папка со всеми картинками студии"><svg class="i"><use href="#i-folder-open"/></svg><span class="wideOnly">Папка</span></button>
+  <div class="pw">
+    <button class="icon" id="menuBtn" data-pop="menuPop" title="Журнал, очистить картинки"><svg class="i"><use href="#i-ellipsis"/></svg></button>
+    <div class="pop right menu" id="menuPop" hidden>
+      <button id="logBtn"><svg class="i"><use href="#i-scroll-text"/></svg>Журнал: что делает Krea, ошибки</button>
+      <button id="clearAll" class="danger"><svg class="i"><use href="#i-trash-2"/></svg>Убрать все картинки в Корзину</button>
+      <div class="k ver" id="verTxt"></div>
     </div>
-    <div class="gm">
-      <div class="row"><span>Загрузка</span><b id="util">—</b></div>
-      <div class="meter util"><i id="utilBar"></i></div>
-    </div>
-    <div class="gx"><span id="gpuName">—</span><span id="gpuTemp"></span></div>
   </div>
-  <button class="btn upd" id="updBtn" hidden title="Вышла новая версия студии">⬆ Обновить</button>
-  <button class="btn ghost" id="logBtn" title="Что сейчас делает Krea, ошибки">📜 Журнал</button>
-  <button class="btn ghost" id="clearAll" title="Убрать все картинки студии в Корзину Windows">🧹 Очистить</button>
-  <button class="btn ghost" id="openRoot" title="Папка со всеми картинками студии">📁 Папка</button>
 </header>
 
 <div class="app">
-<!-- ============ слева: чем рисовать ============ -->
-<aside class="side">
-  <section class="card">
-    <div class="h">Пресет
-      <span class="hbtns">
-        <button class="mini" id="presetSave" title="Сохранить текущие модель и лоры как пресет">＋ сохранить</button>
-        <button class="mini danger" id="presetDel" title="Удалить этот пресет">удалить</button>
-      </span>
+<!-- ============ слева: из чего складывается кадр ============ -->
+<aside class="side" id="side">
+
+  <!-- кто и как стоит: четыре слота с картинками -->
+  <section class="sec">
+    <h2>В кадре</h2>
+    <div class="slots" id="slots">
+      <button class="slot" data-p="char" title="Держать сходство с героем по картинке"><span class="ph"><svg class="i"><use href="#i-user-round"/></svg></span><span class="nm">Герой</span></button>
+      <button class="slot" data-p="cost" title="Надеть одежду с картинки"><span class="ph"><svg class="i"><use href="#i-shirt"/></svg></span><span class="nm">Костюм</span></button>
+      <button class="slot" data-p="ref" title="Повторить позу с картинки"><span class="ph"><svg class="i"><use href="#i-person-standing"/></svg></span><span class="nm">Поза</span></button>
+      <button class="slot" data-p="sk" title="Дорисовать твой скетч или фотобаш"><span class="ph"><svg class="i"><use href="#i-pencil-line"/></svg></span><span class="nm">Набросок</span></button>
     </div>
-    <select id="preset"></select>
-    <div class="h sp">Модель</div>
-    <select id="model"></select>
-    <div class="hint" id="modelHint"></div>
-    <div class="fp8box" id="fp8Box" hidden></div>
-  </section>
 
-  <section class="card">
-    <div class="h">Лоры <button class="mini" id="loraAdd">＋ лора</button></div>
-    <div id="loras"></div>
-    <div class="hint" id="lorasEmpty">Без лор.</div>
-  </section>
-
-  <details class="card" id="ltCard">
-    <summary class="h"><span>💡 Тип освещения</span><b id="ltNow"></b></summary>
-    <div class="ltGrid" id="ltGrid"></div>
-  </details>
-
-  <section class="card" id="palCard">
-    <div class="h">🎨 Палитра <button class="tg" id="palOn" title="Включить / выключить палитру, не стирая цвета"></button></div>
-    <div id="palBody">
-      <div class="seg full" id="palMode">
-        <button data-v="color" class="on" title="Гамма всей картинки: выбранные цвета разойдутся по фону, свету и теням">Общий цвет</button>
-        <button data-v="light" title="Цвет лампы, откуда она светит, и цвет теней">Свет</button>
+    <div class="pane" data-pane="char" hidden><div id="charCard" hidden>
+      <div class="ph2"><b>Герой</b><button class="link" id="charClear" hidden>убрать</button><button class="tg" id="charOn" title="Включить / выключить, не убирая картинку" hidden></button></div>
+      <div id="charGet" hidden>
+        <p class="lead">Лицо с твоей картинки в любой сцене.</p>
+        <button class="btn ghost wide" id="charGetBtn"></button>
+        <div class="hint" id="charGetHint"></div>
       </div>
-      <canvas id="palLamp" title="Веди мышкой: откуда светит лампа" hidden></canvas>
-      <div class="palSw" id="palSw"></div>
-      <div class="palPick">
-        <canvas id="palSV" title="Насыщенность и яркость"></canvas>
-        <canvas id="palHue" title="Оттенок"></canvas>
-      </div>
-      <div class="line palTools">
-        <button class="mini" id="palEye" title="Взять цвет с любого места экрана: из рефа, из Проявки, откуда угодно">💧 Пипетка</button>
-        <button class="mini" id="palFrom" title="Взять цвета с картинки. Её можно и просто бросить на эту карточку">🖼 С картинки</button>
-        <input id="palHex" maxlength="7" spellcheck="false" title="Код цвета, как в Фотошопе">
-      </div>
-      <div class="palSets" id="palSets"></div>
-      <label class="slider" title="Слабее: Krea свободнее в цвете. Сильнее: гамма держится жёстче, но может подвинуть и композицию">
-        <span>Сила</span>
-        <input type="range" id="palStr" min="0" max="1" step="0.05" value="0.6">
-        <output id="palStrOut">0.60</output>
-      </label>
-    </div>
-    <input type="file" id="palFile" accept="image/*" hidden>
-  </section>
-
-  <section class="card" id="hazeCard">
-    <div class="h">🌫 Дымка</div>
-    <div class="hzRow"><button class="tg" id="hzBackOn"></button><span title="За героями: смягчает фон, добавляет воздуха">Задний план</span>
-      <input type="range" id="hzBackAmt" min="0" max="1" step="0.05" title="Густота"></div>
-    <div class="hzRow"><button class="tg" id="hzFrontOn"></button><span title="Перед героями, у самой камеры">Передний план</span>
-      <input type="range" id="hzFrontAmt" min="0" max="1" step="0.05" title="Густота"></div>
-    <canvas id="hzMap" title="Перетащи кружок: где дымка гуще всего" hidden></canvas>
-  </section>
-
-  <section class="card" id="skCard" hidden>
-    <div class="h">✏️ Набросок
-      <span class="hbtns"><button class="mini" id="skClear" hidden>убрать</button><button class="tg" id="skOn" title="Включить / выключить, не убирая картинку" hidden></button></span>
-    </div>
-    <div class="drop" id="skDrop" tabindex="0" title="Грубый скетч, цветные пятна или фотобаш: Krea дорисует, композиция останется">
-      <img id="skImg" alt="" hidden>
-      <div class="dropTxt" id="skTxt"></div>
-    </div>
-    <input type="file" id="skFile" accept="image/*" hidden>
-    <div id="skOpts" hidden>
-      <div class="seg full" id="skKind">
-        <button data-v="lines" title="Рисунок линиями на бумаге: держится контур, цвет придумает Krea">Линии</button>
-        <button data-v="color" title="Пятна, покрас или фотобаш: держатся и формы, и цвета">Цвет / фотобаш</button>
-      </div>
-      <div id="skGet" hidden>
-        <button class="btn ghost wide" id="skGetBtn"></button>
-        <div class="hint" id="skGetHint"></div>
-      </div>
-      <label class="slider" title="Насколько далеко Krea может уйти от наброска">
-        <span>Свобода</span>
-        <input type="range" id="skFree" min="0" max="1" step="0.05" value="0.5">
-        <output id="skFreeOut">50%</output>
-      </label>
-      <div class="hint" id="skWord"></div>
-      <button class="btn ghost wide" id="skAsk" title="Посмотреть на набросок и написать промпт">✦ Промпт по наброску</button>
-    </div>
-  </section>
-
-  <section class="card" id="charCard" hidden>
-    <div class="h">🧍 Персонаж
-      <span class="hbtns"><button class="mini" id="charClear" hidden>убрать</button><button class="tg" id="charOn" title="Включить / выключить, не убирая картинку" hidden></button></span>
-    </div>
-    <div id="charGet" hidden>
-      <button class="btn ghost wide" id="charGetBtn"></button>
-      <div class="hint" id="charGetHint"></div>
-    </div>
-    <div id="charMain">
-      <div id="charAll">
-        <div id="charBox">
-          <div class="drop" id="charDrop" tabindex="0" title="Ассет или любая картинка с героем: лицо вырежу сама">
-            <img id="charImg" alt="" hidden>
-            <div class="dropTxt" id="charTxt"></div>
+      <div id="charMain">
+        <div id="charAll">
+          <div id="charBox">
+            <div class="drop" id="charDrop" tabindex="0" title="Ассет или любая картинка с героем: лицо вырежу сама">
+              <img id="charImg" alt="" hidden>
+              <div class="dropTxt" id="charTxt"></div>
+            </div>
+            <input type="file" id="charFile" accept="image/*" hidden>
+            <div id="charOpts" hidden>
+              <div class="charFaces" id="charFaces"></div>
+              <div class="line lab"><span id="charWho">Внешность</span><button class="link" id="charRe" title="Посмотреть на лицо и описать заново">описать заново</button></div>
+              <textarea id="charDesc" rows="4" spellcheck="false" title="Уходит в промпт сама. Именно она держит черты лица, поправь, если где-то ошиблась"></textarea>
+              <label class="slider" title="1.0 проверено. Меньше: свободнее от картинки. У двоих сила общая">
+                <span>Сходство</span>
+                <input type="range" id="charStr" min="0.3" max="1.3" step="0.05" value="1">
+                <output id="charStrOut">1.00</output>
+              </label>
+            </div>
           </div>
-          <input type="file" id="charFile" accept="image/*" hidden>
-          <div id="charOpts" hidden>
-            <div class="charFaces" id="charFaces"></div>
-            <div class="line charHead"><span class="k" id="charWho">Внешность словами</span><button class="mini" id="charRe" title="Посмотреть на лицо и описать заново">✦ заново</button></div>
-            <textarea id="charDesc" rows="4" spellcheck="false" title="Уходит в промпт сама. Именно она держит черты лица, поправь, если где-то ошиблась"></textarea>
-            <label class="slider" title="1.0 проверено. Меньше: свободнее от картинки. У двоих сила общая">
-              <span>Сила</span>
-              <input type="range" id="charStr" min="0.3" max="1.3" step="0.05" value="1">
-              <output id="charStrOut">1.00</output>
+          <div id="char2" hidden>
+            <div class="line lab"><b>Второй герой</b><button class="link" id="charClear2">убрать</button></div>
+            <div class="drop" id="charDrop2" tabindex="0" title="Ассет или любая картинка со вторым героем">
+              <img id="charImg2" alt="" hidden>
+              <div class="dropTxt" id="charTxt2"></div>
+            </div>
+            <input type="file" id="charFile2" accept="image/*" hidden>
+            <div id="charOpts2" hidden>
+              <div class="charFaces" id="charFaces2"></div>
+              <div class="line lab"><span>Внешность</span><button class="link" id="charRe2" title="Посмотреть на лицо и описать заново">описать заново</button></div>
+              <textarea id="charDesc2" rows="4" spellcheck="false" title="Видит только его половина кадра"></textarea>
+            </div>
+          </div>
+          <div id="charSeats" hidden>
+            <div class="line lab"><span>Кто где стоит</span>
+              <span class="line"><button class="link" id="charByRef" title="Найти лица на рефе позы и расставить по ним">как на позе</button><button class="link" id="charSwap" title="Поменять героев местами">поменять местами</button></span></div>
+            <canvas id="charMap" title="Перетащи головы туда, где герои будут в кадре. Пунктир делит кадр: каждая сторона рисуется по своему герою"></canvas>
+            <div id="duoBox">
+              <div class="seg full" id="duoMode">
+                <button data-v="free" class="on" title="Поза живее и динамичнее">Свободнее</button>
+                <button data-v="close" title="Спокойнее, как в классических катах">Ближе к черновику</button>
+              </div>
+              <div class="hint" id="duoHint"></div>
+            </div>
+          </div>
+          <button class="btn ghost wide" id="charAdd" title="Сходство держится у обоих, у каждого своё описание и своё место" hidden><svg class="i"><use href="#i-plus"/></svg>Второй герой</button>
+        </div>
+        <div class="hint" id="charHint"></div>
+      </div>
+    </div></div>
+
+    <div class="pane" data-pane="cost" hidden><div id="costCard" hidden>
+      <div class="ph2"><b>Костюм</b><button class="link" id="costClear" hidden>убрать</button><button class="tg" id="costOn" title="Включить / выключить, не убирая картинку" hidden></button></div>
+      <div id="costGet" hidden>
+        <p class="lead">Одежда с картинки переходит на твою героиню.</p>
+        <button class="btn ghost wide" id="costGetBtn"></button>
+        <div class="hint" id="costGetHint"></div>
+      </div>
+      <div id="costMain">
+        <div class="drop" id="costDrop" tabindex="0" title="Ассет или фото с костюмом, лучше в полный рост: голову отрежу сама">
+          <img id="costImg" alt="" hidden>
+          <div class="dropTxt" id="costTxt"></div>
+        </div>
+        <input type="file" id="costFile" accept="image/*" hidden>
+        <div id="costOpts" hidden>
+          <div class="charFaces" id="costCrops"></div>
+          <div id="costBody">
+            <div class="line lab"><span>Одежда</span><button class="link" id="costRe" title="Посмотреть на костюм и описать заново">описать заново</button></div>
+            <textarea id="costDesc" rows="4" spellcheck="false" title="Уходит в промпт сама. Держит детали: поправь, если где-то ошиблась, и убери то, чего не нужно"></textarea>
+            <label class="slider" title="Больше: точнее костюм. Меньше: свободнее от картинки">
+              <span>Точность</span>
+              <input type="range" id="costStr" min="0.3" max="1.3" step="0.05" value="1">
+              <output id="costStrOut">1.00</output>
             </label>
           </div>
         </div>
-        <div id="char2" hidden>
-          <div class="line charHead"><span class="k">Второй герой</span><button class="mini" id="charClear2">убрать</button></div>
-          <div class="drop" id="charDrop2" tabindex="0" title="Ассет или любая картинка со вторым героем">
-            <img id="charImg2" alt="" hidden>
-            <div class="dropTxt" id="charTxt2"></div>
-          </div>
-          <input type="file" id="charFile2" accept="image/*" hidden>
-          <div id="charOpts2" hidden>
-            <div class="charFaces" id="charFaces2"></div>
-            <div class="line charHead"><span class="k">Герой Б: внешность и одежда</span><button class="mini" id="charRe2" title="Посмотреть на лицо и описать заново">✦ заново</button></div>
-            <textarea id="charDesc2" rows="4" spellcheck="false" title="Видит только его половина кадра"></textarea>
-          </div>
-        </div>
-        <div id="charSeats" hidden>
-          <div class="line charHead"><span class="k">Где чья голова</span>
-            <span class="hbtns"><button class="mini" id="charByRef" title="Найти лица на рефе позы и расставить по ним">по рефу</button><button class="mini" id="charSwap" title="Поменять героев местами">⇄</button></span></div>
-          <canvas id="charMap" title="Перетащи головы туда, где герои будут в кадре. Пунктир делит кадр: каждая сторона рисуется по своему герою"></canvas>
-        </div>
-        <button class="btn ghost wide" id="charAdd" title="Сходство держится у обоих, у каждого своё описание и своё место" hidden>＋ Второй герой</button>
+        <div class="hint">Про другую одежду в промпте не пиши, иначе они смешаются.</div>
       </div>
-      <div class="hint" id="charHint"></div>
-    </div>
+    </div></div>
+
+    <div class="pane" data-pane="ref" hidden><div id="refCard">
+      <div class="ph2"><b>Поза</b><button class="link" id="refClear" hidden>убрать</button></div>
+      <div class="drop" id="refDrop" tabindex="0" title="Перетащи картинку, вставь Ctrl+V или кликни">
+        <img id="refImg" alt="" hidden>
+        <div class="dropTxt" id="refTxt"></div>
+      </div>
+      <input type="file" id="refFile" accept="image/*" hidden>
+      <div id="refOpts" hidden>
+        <div class="seg full" id="control">
+          <button data-v="depth" class="on" title="Поза и силуэты точь-в-точь, лучше всего для пар">Глубина</button>
+          <button data-v="pose" title="Только скелет, для одной фигуры">Скелет</button>
+          <button data-v="both" title="Обе сразу (обычно хуже одной глубины)">Обе</button>
+        </div>
+        <label class="slider" title="1.0: поза точь-в-точь, 0.6–0.8: свободнее">
+          <span>Точность</span>
+          <input type="range" id="strength" min="0.3" max="1.2" step="0.05" value="1">
+          <output id="strengthOut">1.00</output>
+        </label>
+        <button class="btn ghost wide" id="describeRef">Написать промпт по этой картинке</button>
+      </div>
+    </div></div>
+
+    <div class="pane" data-pane="sk" hidden><div id="skCard" hidden>
+      <div class="ph2"><b>Набросок</b><button class="link" id="skClear" hidden>убрать</button><button class="tg" id="skOn" title="Включить / выключить, не убирая картинку" hidden></button></div>
+      <div class="drop" id="skDrop" tabindex="0" title="Грубый скетч, цветные пятна или фотобаш: Krea дорисует, композиция останется">
+        <img id="skImg" alt="" hidden>
+        <div class="dropTxt" id="skTxt"></div>
+      </div>
+      <input type="file" id="skFile" accept="image/*" hidden>
+      <div id="skOpts" hidden>
+        <div class="seg full" id="skKind">
+          <button data-v="lines" title="Рисунок линиями на бумаге: держится контур, цвет придумает Krea">Линии</button>
+          <button data-v="color" title="Пятна, покрас или фотобаш: держатся и формы, и цвета">Цвет / фотобаш</button>
+        </div>
+        <div id="skGet" hidden>
+          <button class="btn ghost wide" id="skGetBtn"></button>
+          <div class="hint" id="skGetHint"></div>
+        </div>
+        <label class="slider" title="Насколько далеко Krea может уйти от наброска">
+          <span>Свобода</span>
+          <input type="range" id="skFree" min="0" max="1" step="0.05" value="0.5">
+          <output id="skFreeOut">50%</output>
+        </label>
+        <div class="hint" id="skWord"></div>
+        <button class="btn ghost wide" id="skAsk" title="Посмотреть на набросок и написать промпт">Написать промпт по наброску</button>
+      </div>
+    </div></div>
   </section>
 
-  <section class="card" id="costCard" hidden>
-    <div class="h">👗 Костюм
-      <span class="hbtns"><button class="mini" id="costClear" hidden>убрать</button><button class="tg" id="costOn" title="Включить / выключить, не убирая картинку" hidden></button></span>
+  <!-- свет и цвет -->
+  <section class="sec">
+    <h2>Свет и цвет</h2>
+    <div class="acc" data-acc="light">
+      <button class="rowBtn" data-p="light"><svg class="i"><use href="#i-lightbulb"/></svg><span>Освещение</span><span class="val"><i class="ltMini" id="ltMini" hidden></i><b id="ltNow"></b></span><svg class="i chev"><use href="#i-chevron-down"/></svg></button>
+      <div class="pane flat" data-pane="light" hidden><div class="ltGrid" id="ltGrid"></div></div>
     </div>
-    <div id="costGet" hidden>
-      <button class="btn ghost wide" id="costGetBtn"></button>
-      <div class="hint" id="costGetHint"></div>
-    </div>
-    <div id="costMain">
-      <div class="drop" id="costDrop" tabindex="0" title="Ассет или фото с костюмом, лучше в полный рост: голову отрежу сама">
-        <img id="costImg" alt="" hidden>
-        <div class="dropTxt" id="costTxt"></div>
-      </div>
-      <input type="file" id="costFile" accept="image/*" hidden>
-      <div id="costOpts" hidden>
-        <div class="charFaces" id="costCrops"></div>
-        <div id="costBody">
-          <div class="line charHead"><span class="k">Одежда словами</span><button class="mini" id="costRe" title="Посмотреть на костюм и описать заново">✦ заново</button></div>
-          <textarea id="costDesc" rows="4" spellcheck="false" title="Уходит в промпт сама. Держит детали: поправь, если где-то ошиблась, и убери то, чего не нужно"></textarea>
-          <label class="slider" title="Больше: точнее костюм. Меньше: свободнее от картинки">
+    <div class="acc" id="palCard" data-acc="pal">
+      <button class="rowBtn" data-p="pal"><svg class="i"><use href="#i-palette"/></svg><span>Палитра</span><span class="val" id="palVal"></span><svg class="i chev"><use href="#i-chevron-down"/></svg></button>
+      <div class="pane flat" data-pane="pal" hidden>
+        <div class="line spread"><div class="seg" id="palMode">
+          <button data-v="color" class="on" title="Гамма всей картинки: выбранные цвета разойдутся по фону, свету и теням">Вся картинка</button>
+          <button data-v="light" title="Цвет лампы, откуда она светит, и цвет теней">Лампа и тени</button>
+        </div><button class="tg" id="palOn" title="Включить / выключить палитру, не стирая цвета"></button></div>
+        <div id="palBody">
+          <canvas id="palLamp" title="Веди мышкой: откуда светит лампа" hidden></canvas>
+          <div class="palSw" id="palSw"></div>
+          <div class="palPick">
+            <canvas id="palSV" title="Насыщенность и яркость"></canvas>
+            <canvas id="palHue" title="Оттенок"></canvas>
+          </div>
+          <div class="line palTools">
+            <button class="mini" id="palEye" title="Взять цвет с любого места экрана: из рефа, из Проявки, откуда угодно"><svg class="i"><use href="#i-pipette"/></svg>Пипетка</button>
+            <button class="mini" id="palFrom" title="Взять цвета с картинки. Её можно и просто бросить сюда"><svg class="i"><use href="#i-image"/></svg>С картинки</button>
+            <input id="palHex" maxlength="7" spellcheck="false" title="Код цвета, как в Фотошопе">
+          </div>
+          <div class="palSets" id="palSets"></div>
+          <label class="slider" title="Слабее: Krea свободнее в цвете. Сильнее: гамма держится жёстче, но может подвинуть и композицию">
             <span>Сила</span>
-            <input type="range" id="costStr" min="0.3" max="1.3" step="0.05" value="1">
-            <output id="costStrOut">1.00</output>
+            <input type="range" id="palStr" min="0" max="1" step="0.05" value="0.6">
+            <output id="palStrOut">0.60</output>
           </label>
-          <div class="hint">В промпте пиши, кто героиня, поза и место. Про другую одежду там не упоминай, иначе они смешаются.</div>
         </div>
       </div>
+      <input type="file" id="palFile" accept="image/*" hidden>
     </div>
-  </section>
-
-  <section class="card" id="refCard">
-    <div class="h">Реф на позу <button class="mini" id="refClear" hidden>убрать</button></div>
-    <div class="drop" id="refDrop" tabindex="0" title="Перетащи картинку, вставь Ctrl+V или кликни">
-      <img id="refImg" alt="" hidden>
-      <div class="dropTxt" id="refTxt"></div>
-    </div>
-    <input type="file" id="refFile" accept="image/*" hidden>
-    <div id="refOpts" hidden>
-      <div class="seg full" id="control">
-        <button data-v="depth" class="on" title="Поза и силуэты точь-в-точь, лучше всего для пар">Глубина</button>
-        <button data-v="pose" title="Только скелет — для одной фигуры">Скелет</button>
-        <button data-v="both" title="Обе сразу (обычно хуже одной глубины)">Обе</button>
+    <div class="acc" id="hazeCard" data-acc="haze">
+      <button class="rowBtn" data-p="haze"><svg class="i"><use href="#i-cloud-fog"/></svg><span>Дымка</span><span class="val" id="hzVal"></span><svg class="i chev"><use href="#i-chevron-down"/></svg></button>
+      <div class="pane flat" data-pane="haze" hidden>
+        <div class="hzRow"><span title="За героями: смягчает фон, добавляет воздуха">За героями</span>
+          <input type="range" id="hzBackAmt" min="0" max="1" step="0.05" title="Густота"><button class="tg" id="hzBackOn"></button></div>
+        <div class="hzRow"><span title="Перед героями, у самой камеры">Перед героями</span>
+          <input type="range" id="hzFrontAmt" min="0" max="1" step="0.05" title="Густота"><button class="tg" id="hzFrontOn"></button></div>
+        <canvas id="hzMap" title="Перетащи кружок: где дымка гуще всего" hidden></canvas>
       </div>
-      <label class="slider" title="1.0 — поза точь-в-точь, 0.6–0.8 — свободнее">
-        <span>Сила</span>
-        <input type="range" id="strength" min="0.3" max="1.2" step="0.05" value="1">
-        <output id="strengthOut">1.00</output>
-      </label>
-      <div class="ticks"><span>свободнее</span><span>точь-в-точь</span></div>
-      <button class="btn ghost wide" id="describeRef">✦ Промпт по рефу</button>
     </div>
   </section>
 
-  <details class="card" id="adv">
-    <summary class="h">Дополнительно</summary>
-    <div class="grid2">
-      <label><span class="k">Шаги</span><input id="steps" placeholder="авто" inputmode="numeric"></label>
-      <label><span class="k">CFG</span><input id="cfg" placeholder="авто" inputmode="decimal"></label>
+  <!-- чем рисуем -->
+  <section class="sec">
+    <h2>Чем рисуем</h2>
+    <div class="acc" data-acc="model">
+      <button class="rowBtn" data-p="model"><svg class="i"><use href="#i-layers"/></svg><span class="grow" id="mdVal"></span><svg class="i chev"><use href="#i-chevron-down"/></svg></button>
+      <div class="pane flat" data-pane="model" hidden>
+        <div class="line lab"><span>Пресет</span><span class="line"><button class="link" id="presetSave" title="Сохранить текущие модель и лоры как пресет">сохранить</button><button class="link" id="presetDel" title="Удалить этот пресет">удалить</button></span></div>
+        <select id="preset"></select>
+        <div class="line lab"><span>Модель</span></div>
+        <select id="model"></select>
+        <div class="hint" id="modelHint"></div>
+        <div class="fp8box" id="fp8Box" hidden></div>
+        <div class="line lab"><span>Лоры</span><button class="link" id="loraAdd">добавить</button></div>
+        <div id="loras"></div>
+        <div class="hint" id="lorasEmpty">Без лор.</div>
+        <details id="adv">
+          <summary>Шаги, CFG, негатив</summary>
+          <div class="grid2">
+            <label><span class="k">Шаги</span><input id="steps" placeholder="авто" inputmode="numeric"></label>
+            <label><span class="k">CFG</span><input id="cfg" placeholder="авто" inputmode="decimal"></label>
+          </div>
+          <div class="line lab"><span>Негатив (для Turbo почти не влияет)</span></div>
+          <textarea id="negative" rows="3" placeholder="по умолчанию стандартный"></textarea>
+        </details>
+      </div>
     </div>
-    <div class="k sp">Негатив (для Turbo почти не влияет)</div>
-    <textarea id="negative" rows="3" placeholder="по умолчанию — стандартный"></textarea>
-  </details>
+  </section>
 </aside>
 
 <!-- ============ центр ============ -->
 <main class="main" id="main">
   <div class="compose">
-    <div class="tabs" id="mode">
-      <button data-v="draw" class="on">Рисовать</button>
-      <button data-v="compare">Сравнить лору</button>
-    </div>
-
-    <div class="prompt card" id="promptBox">
+    <div class="prompt" id="promptBox">
       <div class="ptop">
-        <span class="k">Промпт</span>
-        <span class="hbtns">
-          <button class="mini" id="libBtn" title="Сохранённые промпты: вставить, сохранить текущий">📚 Библиотека</button>
-          <button class="mini" id="promptClear" title="Стереть промпт (Ctrl+Z вернёт)">✕ Стереть</button>
+        <div class="tabs" id="mode">
+          <button data-v="draw" class="on">Рисовать</button>
+          <button data-v="compare">Сравнить лоры</button>
+        </div>
+        <span class="line">
+          <button class="btn quiet" id="describeAny" title="Выбрать любую картинку и получить по ней промпт. Можно просто бросить её сюда"><svg class="i"><use href="#i-image"/></svg><span class="t">Промпт по картинке</span></button>
+          <button class="btn quiet" id="libBtn" title="Сохранённые промпты: вставить, сохранить текущий"><svg class="i"><use href="#i-library"/></svg><span class="t">Библиотека</span></button>
+          <button class="btn quiet" id="promptClear" title="Стереть промпт (Ctrl+Z вернёт)"><svg class="i"><use href="#i-eraser"/></svg></button>
         </span>
       </div>
-      <div class="lib card" id="libPanel" hidden>
+      <div class="lib pop" id="libPanel" hidden>
         <div class="line">
           <input id="libSearch" placeholder="Поиск по названию и тексту">
-          <button class="btn" id="libSave" title="Сохранить то, что сейчас в поле промпта">＋ Сохранить текущий</button>
+          <button class="btn" id="libSave" title="Сохранить то, что сейчас в поле промпта">Сохранить текущий</button>
         </div>
         <div class="libList" id="libList"></div>
-        <div class="hint" id="libEmpty">Пока пусто. Напиши промпт и нажми «＋ Сохранить текущий».</div>
+        <div class="hint" id="libEmpty">Пока пусто. Напиши промпт и нажми «Сохранить текущий».</div>
       </div>
-      <textarea id="prompt" rows="3" placeholder="Кто → что делает → где → откуда свет и какого цвета → настроение. По-английски. Можно бросить сюда картинку — напишу промпт по ней."></textarea>
+      <textarea id="prompt" rows="3" placeholder="Кто, что делает, где, откуда свет, какое настроение. По-английски. Или брось сюда картинку: напишу промпт по ней."></textarea>
 
       <div class="cmp" id="cmpBox" hidden>
-        <span class="k">Лоры</span><div class="cmpLoras" id="cmpLoras"></div><button class="mini" id="cmpAdd" title="Ещё одна лора в сравнение (до 4) — каждая своим рядом">＋ лора</button>
+        <span class="k">Лоры</span><div class="cmpLoras" id="cmpLoras"></div><button class="mini" id="cmpAdd" title="Ещё одна лора в сравнение (до 4), каждая своим рядом">добавить</button>
         <span class="k">Веса</span><input id="cmpWeights" value="0, 0.3, 0.6, 0.9, 1.2" title="Через запятую">
         <span class="k">Сидов</span>
         <div class="seg" id="cmpSeeds"><button data-v="1" class="on">1</button><button data-v="2">2</button><button data-v="3">3</button></div>
       </div>
 
       <div class="tools">
-        <div class="seg" id="format" title="Формат кадра">
-          <button data-v="3:4" class="on">3:4</button><button data-v="4:3">4:3</button>
-          <button data-v="16:9">16:9</button><button data-v="9:16">9:16</button>
-          <button data-v="1:1">1:1</button><button data-v="2:3">2:3</button><button data-v="3:2">3:2</button>
-          <button data-v="ref" id="fmtRef" title="Пропорции как у рефа" disabled>как реф</button>
+        <div class="pw">
+          <button class="pick" data-pop="fmtPop" title="Формат кадра"><i class="shape" id="fmtShape"></i><span id="fmtNow">3:4</span><svg class="i chev"><use href="#i-chevron-down"/></svg></button>
+          <div class="pop" id="fmtPop" hidden>
+            <div class="fmts" id="format">
+              <button data-v="3:4" class="on" style="--r:3/4">3:4</button><button data-v="2:3" style="--r:2/3">2:3</button><button data-v="9:16" style="--r:9/16">9:16</button><button data-v="1:1" style="--r:1">1:1</button>
+              <button data-v="4:3" style="--r:4/3">4:3</button><button data-v="3:2" style="--r:3/2">3:2</button><button data-v="16:9" style="--r:16/9">16:9</button>
+              <button data-v="ref" id="fmtRef" style="--r:3/4" title="Пропорции как у рефа" disabled>как поза</button>
+            </div>
+          </div>
+        </div>
+        <div class="pw" id="shotRow">
+          <button class="pick" data-pop="shotPop" id="shotBtn" title="Насколько крупно герои в кадре"><span id="shotNow">План: из промпта</span><svg class="i chev"><use href="#i-chevron-down"/></svg></button>
+          <div class="pop" id="shotPop" hidden>
+            <div class="shots" id="shot">
+              <button data-v="" class="on" title="Как получится по промпту"><i class="auto">авто</i>Из промпта</button>
+              <button data-v="wide" title="Герои видны целиком, вокруг много места"><svg class="man" viewBox="-24 -34 78 104"><use href="#man" width="40" height="64"/></svg>Общий</button>
+              <button data-v="full" title="С головы до ног"><svg class="man" viewBox="-8.5 -6 57 76"><use href="#man" width="40" height="64"/></svg>В рост</button>
+              <button data-v="knee" title="Обрез у колен"><svg class="man" viewBox="-1 -4 42 56"><use href="#man" width="40" height="64"/></svg>По колено</button>
+              <button data-v="waist" title="Обрез у пояса"><svg class="man" viewBox="4 -3 32 42.6"><use href="#man" width="40" height="64"/></svg>По пояс</button>
+              <button data-v="bust" title="Голова и плечи"><svg class="man" viewBox="9 -1.5 22 29.3"><use href="#man" width="40" height="64"/></svg>По грудь</button>
+              <button data-v="close" title="Лицо почти во весь кадр. Рисуется в два прохода, поэтому чуть дольше"><svg class="man" viewBox="13.5 .5 13 17.3"><use href="#man" width="40" height="64"/></svg>Крупный</button>
+            </div>
+          </div>
         </div>
         <div class="seg" id="quality">
           <button data-v="1k" title="Быстрый черновик, вдвое меньше">1K</button>
           <button data-v="2k" class="on">2K</button>
         </div>
         <div class="stepper" id="countBox" title="Сколько вариантов">
-          <button id="cntMinus">−</button><output id="count">4</output><button id="cntPlus">＋</button>
+          <button id="cntMinus">−</button><output id="count">4</output><button id="cntPlus">+</button>
         </div>
-        <div class="seedBox" id="seedBox" title="Замочек закрыт — каждый раз тот же сид (удобно сравнивать модели и лоры). Открыт — каждый раз новый.">
-          <span class="k">сид</span><input id="seed" placeholder="случайный" inputmode="numeric"><button class="icon" id="seedLock" title="Зафиксировать сид">🔓</button>
+        <div class="seedBox" id="seedBox" title="Сид: номер случайности. Замок закрыт: каждый раз тот же, удобно сравнивать модели и лоры. Открыт: каждый раз новый.">
+          <span class="k">Сид</span><input id="seed" placeholder="случайный" inputmode="numeric"><button class="icon" id="seedLock" title="Зафиксировать сид"></button>
         </div>
-      </div>
-
-      <div class="shotRow" id="shotRow">
-        <span class="k">План</span>
-        <div class="seg" id="shot">
-          <button data-v="" class="on" title="Как получится по промпту">из промпта</button>
-          <button data-v="wide" title="Герои видны целиком, вокруг много места">Общий</button>
-          <button data-v="full" title="С головы до ног">В рост</button>
-          <button data-v="knee" title="Обрез у колен">По колено</button>
-          <button data-v="waist" title="Обрез у пояса">По пояс</button>
-          <button data-v="bust" title="Голова и плечи">По грудь</button>
-          <button data-v="close" title="Лицо почти во весь кадр. Рисуется в два прохода, поэтому чуть дольше">Крупный</button>
-        </div>
-        <span class="hint" id="shotHint" hidden></span>
-      </div>
-
-      <div class="actions">
-        <div class="hint" id="sizeHint"></div>
-        <div class="line">
-          <button class="btn ghost" id="describeAny" title="Выбрать любую картинку и получить по ней промпт">✦ Промпт по картинке</button>
+        <span id="shotHint" hidden></span>
+        <div class="goBox">
+          <div class="hint" id="sizeHint"></div>
           <button class="btn big" id="go" title="Ctrl+Enter">Нарисовать</button>
         </div>
       </div>
     </div>
 
     <div class="qstrip" id="qStrip" hidden>
-      <div class="qhead"><span id="qTitle">Очередь</span><button class="mini danger" id="stopAll" title="Остановить текущую и убрать все ожидающие">Остановить всё</button></div>
+      <div class="qhead"><span id="qTitle">Очередь</span><button class="link danger" id="stopAll" title="Остановить текущую и убрать все ожидающие">Остановить всё</button></div>
       <div class="qlist" id="qList"></div>
     </div>
   </div>
 
   <div class="rhead">
-    <span class="k" id="histTitle">Картинки</span>
-    <label class="thumbSize" title="Размер превью"><span>🔍</span><input type="range" id="thumb" min="120" max="420" step="10" value="210"></label>
+    <h2 id="histTitle">Картинки</h2>
+    <label class="thumbSize" title="Размер превью"><svg class="i"><use href="#i-search"/></svg><input type="range" id="thumb" min="120" max="420" step="10" value="210"></label>
   </div>
   <div class="results" id="results"></div>
   <div class="more"><button class="btn ghost" id="moreHist" hidden>Показать ещё</button></div>
-  <div class="empty" id="emptyState" hidden>Здесь появятся картинки. Напиши промпт и нажми «Нарисовать» — или Ctrl+Enter.</div>
+  <div class="empty" id="emptyState" hidden><b>Здесь появятся картинки</b>Напиши промпт и нажми «Нарисовать». Слева можно добавить героя, костюм, позу или свой набросок.</div>
 </main>
 </div>
 
 <!-- ============ просмотр ============ -->
 <div class="viewer" id="viewer" hidden>
-  <button class="vx" id="vClose" title="Закрыть (Esc)">×</button>
-  <button class="vnav l" id="vPrev" title="←">‹</button>
-  <img id="vImg" alt="">
-  <button class="vnav r" id="vNext" title="→">›</button>
-  <div class="vbar">
-    <div class="vinfo" id="vInfo"></div>
-    <div class="line wrap center">
-      <button class="btn ghost" id="vCopy" title="Ctrl+C">Копировать</button>
-      <button class="btn ghost" id="vFolder">Показать в папке</button>
-      <button class="btn ghost" id="vAsRef">Взять рефом</button>
-      <button class="btn ghost" id="vAsSketch" title="Рисовать поверх этой картинки: композиция останется, остальное по промпту">Взять наброском</button>
-      <button class="btn ghost" id="vAsChar" title="Взять героя с этой картинки в слот «Персонаж»">Взять персонажем</button>
-      <button class="btn ghost" id="vAsCost" title="Взять одежду с этой картинки в слот «Костюм»">Взять костюм</button>
-      <button class="btn ghost" id="vTake">Взять настройки</button>
-      <button class="btn ghost" id="vSeed" title="Рисовать дальше с этим сидом">🔒 Этот сид</button>
-      <button class="btn ghost" id="vDel" title="В Корзину Windows (Delete)">🗑 В корзину</button>
-      <button class="btn ghost" id="vBefore" title="Держи нажатой — покажу черновик" hidden>👁 Черновик</button>
-      <button class="btn" id="vMore">Ещё 4 таких</button>
-      <button class="btn" id="vFinish" title="Увеличить до 2K и дорисовать детали">✨ Довести</button>
-    </div>
+  <div class="vstage" id="vStage">
+    <button class="vnav l" id="vPrev" title="Предыдущая (←)"><svg class="i"><use href="#i-chevron-left"/></svg></button>
+    <img id="vImg" alt="">
+    <button class="vnav r" id="vNext" title="Следующая (→)"><svg class="i"><use href="#i-chevron-right"/></svg></button>
   </div>
+  <aside class="vbar">
+    <div class="vtop">
+      <button class="icon" id="vCopy" title="Копировать (Ctrl+C), потом Ctrl+V в Проявку"><svg class="i"><use href="#i-copy"/></svg></button>
+      <button class="icon" id="vFolder" title="Показать в папке"><svg class="i"><use href="#i-folder-open"/></svg></button>
+      <button class="icon danger" id="vDel" title="В Корзину Windows (Delete)"><svg class="i"><use href="#i-trash-2"/></svg></button>
+      <button class="icon vx" id="vClose" title="Закрыть (Esc)"><svg class="i"><use href="#i-x"/></svg></button>
+    </div>
+    <button class="btn wide" id="vFinish" title="Увеличить до 2K и дорисовать детали"><svg class="i"><use href="#i-sparkles"/></svg>Довести до 2K</button>
+    <button class="btn ghost wide" id="vBefore" title="Держи нажатой: покажу черновик" hidden><svg class="i"><use href="#i-eye"/></svg>Черновик (держи нажатой)</button>
+    <button class="btn ghost wide" id="vMore">Ещё 4 таких</button>
+
+    <h2>Взять в новый кадр</h2>
+    <div class="use">
+      <button id="vAsChar" title="Лицо героя с этой картинки"><svg class="i"><use href="#i-user-round"/></svg>Героя</button>
+      <button id="vAsCost" title="Одежду с этой картинки"><svg class="i"><use href="#i-shirt"/></svg>Костюм</button>
+      <button id="vAsRef" title="Позу с этой картинки"><svg class="i"><use href="#i-person-standing"/></svg>Позу</button>
+      <button id="vAsSketch" title="Рисовать поверх: композиция останется, остальное по промпту"><svg class="i"><use href="#i-pencil-line"/></svg>Набросок</button>
+    </div>
+    <div class="use two">
+      <button id="vTake" title="Промпт, модель, лоры, формат, свет, как у этой картинки">Все настройки</button>
+      <button id="vSeed" title="Рисовать дальше с этим сидом">Только сид</button>
+    </div>
+
+    <h2>Как нарисовано</h2>
+    <div class="vprompt" id="vPrompt"></div>
+    <div class="vinfo" id="vInfo"></div>
+  </aside>
 </div>
 
 <div class="dlg" id="dlg" hidden>
-  <div class="dlgBox card">
-    <div class="h" id="dlgTitle"></div>
+  <div class="dlgBox">
+    <div class="dlgT" id="dlgTitle"></div>
     <p class="dlgText" id="dlgText" hidden></p>
     <input id="dlgInput">
-    <div class="line end sp"><button class="btn ghost" id="dlgNo">Отмена</button><button class="btn" id="dlgYes">Сохранить</button></div>
+    <div class="line end"><button class="btn ghost" id="dlgNo">Отмена</button><button class="btn" id="dlgYes">Сохранить</button></div>
   </div>
 </div>
 
 <div class="dlg" id="finDlg" hidden>
-  <div class="dlgBox card">
-    <div class="h">✨ Довести черновик</div>
+  <div class="dlgBox">
+    <div class="dlgT">Довести до 2K</div>
     <p class="dlgText">Увеличу и дорисую детали той же моделью и лорами. Черновик останется как есть.</p>
-    <div class="line sp"><span class="k">Дорисовка</span><div class="seg" id="finStr">
+    <div class="seg full" id="finStr">
       <button data-v="soft" title="Ближе всего к черновику: просто чётче">Бережно</button>
       <button data-v="mid" title="Чётче и с новой фактурой. Лицо почти не меняется">Обычно</button>
-      <button data-v="bold" title="Заметно дорисовывает узоры и фактуру. Лицо и цвет глаз могут поменяться">Смело</button></div></div>
+      <button data-v="bold" title="Заметно дорисовывает узоры и фактуру. Лицо и цвет глаз могут поменяться">Смело</button></div>
+    <div class="hint" id="finWhat"></div>
     <div class="hint" id="finHint"></div>
-    <div class="line end sp"><button class="btn ghost" id="finNo">Отмена</button><button class="btn" id="finYes">Довести</button></div>
+    <div class="line end"><button class="btn ghost" id="finNo">Отмена</button><button class="btn" id="finYes">Довести</button></div>
   </div>
 </div>
 
 <div class="offline" id="offline" hidden>
-  <div class="card">
-    <div class="h" id="offTitle">Krea выключена</div>
-    <p id="offText">Запусти ярлык «Krea студия» (или тумблер «Krea» в пульте) — окно само оживёт.</p>
+  <div class="dlgBox">
+    <div class="dlgT" id="offTitle">Krea выключена</div>
+    <p class="dlgText" id="offText">Запусти ярлык «Krea студия» (или тумблер «Krea» в пульте), окно само оживёт.</p>
   </div>
 </div>
 
 <div class="logPanel" id="logPanel" hidden>
-  <div class="logHead"><b>Журнал Krea</b><span class="k">что делает движок · обновляется сам</span>
-    <span class="hbtns"><button class="mini" id="logCopy" title="Скопировать весь журнал">Копировать</button><button class="mini" id="logClose">×</button></span></div>
+  <div class="logHead"><b>Журнал Krea</b><span class="k">обновляется сам</span>
+    <span class="line"><button class="mini" id="logCopy" title="Скопировать весь журнал">Копировать</button><button class="icon" id="logClose"><svg class="i"><use href="#i-x"/></svg></button></span></div>
   <div class="logBody" id="logBody"></div>
 </div>
 
 <div class="toast" id="toast" hidden></div>
 <input type="file" id="anyFile" accept="image/*" hidden>
+<script src="/krea/static/ui.js"></script>
 <script src="/krea/static/palette.js"></script>
 <script src="/krea/static/character.js"></script>
 <script src="/krea/static/sketch.js"></script>

@@ -36,6 +36,11 @@ function toast(msg, ms = 3500) {
   clearTimeout(toastT); toastT = setTimeout(() => { t.hidden = true; }, ms);
 }
 const short = n => (n || '').replace(/\.safetensors$/i, '').split(/[\\/]/).pop();
+// имя для глаз: «VisualNOVA», «Albron»; полное имя файла остаётся в подсказке
+const NICE = [[/visualnova/i, 'VisualNOVA'], [/^albron/i, 'Albron'], [/^krea2?_?.*turbo/i, 'Krea 2 Turbo'], [/^krea2?_?.*raw/i, 'Krea 2 RAW']];
+const nice = n => { const s = short(n), k = NICE.find(x => x[0].test(s)); return k ? k[1] : s.replace(/[_-]+/g, ' ').slice(0, 26); };
+// в списке два файла с одним именем для глаз — показываем полное
+const niceIn = (n, list) => { const t = nice(n) + (/fp8/i.test(n) ? ' ⚡ fp8' : ''), same = list.filter(x => nice(x) + (/fp8/i.test(x) ? ' ⚡ fp8' : '') === t); return same.length > 1 ? short(n) : t; };
 const viewUrl = im => '/view?' + new URLSearchParams({ filename: im.filename, subfolder: im.subfolder || '', type: im.type || 'output' });
 // превью 640 px вместо PNG 2K: история листается легко (полный размер — в просмотре, копировании и рефе)
 const thumbUrl = im => (im.type || 'output') === 'output' ? '/krea/api/thumb?' + new URLSearchParams({ filename: im.filename, subfolder: im.subfolder || '' }) : viewUrl(im);
@@ -44,6 +49,7 @@ function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.
 let saveT;
 function saveSoon() {
   clearTimeout(saveT);
+  UI.sync();
   saveT = setTimeout(() => { S.prompt = $('prompt').value; api('/krea/api/settings', S).catch(() => {}); }, 600);
 }
 function segSet(id, v) { for (const b of $(id).querySelectorAll('button')) b.classList.toggle('on', b.dataset.v === String(v)); }
@@ -62,15 +68,15 @@ async function pollGpu() {
     offlineHits = 0; if (!restarting) $('offline').hidden = true;
     if (g.total) {
       const pct = Math.round(100 * g.used / g.total);
-      $('vram').textContent = `${(g.used / 1024).toFixed(1)} / ${(g.total / 1024).toFixed(0)} ГБ`;
+      $('vram').textContent = `${(g.used / 1024).toFixed(1).replace('.', ',')} из ${(g.total / 1024).toFixed(0)} ГБ`;
       $('vramBar').style.width = pct + '%';
       const k = g.krea != null ? Math.min(g.krea, g.used) : null;
       $('vramKrea').style.width = k != null ? Math.round(100 * k / g.total) + '%' : '0%';
-      $('gpu').title = k != null
-        ? `Видеопамять: занято ${(g.used / 1024).toFixed(1)} из ${(g.total / 1024).toFixed(0)} ГБ.\n` +
-          `Розовое — сама Krea: ${(k / 1024).toFixed(1)} ГБ (модель, кодировщик промпта, запас). Она держит их наготове, чтобы следующий кадр шёл без загрузки.\n` +
-          `Голубое — другие программы: ${((g.used - k) / 1024).toFixed(1)} ГБ (рабочий стол Windows, окно студии и браузеры, служебная часть самой Krea, а если открыты — Стейбл, Фотошоп, Проявка). Точно по программам: Диспетчер задач → Подробности → столбец «Выделенная память GPU».`
-        : 'Видеокарта: сколько памяти занято и насколько она сейчас загружена';
+      const gb = v => (v / 1024).toFixed(1).replace('.', ',') + ' ГБ';
+      $('vramPct').textContent = pct + ' %';
+      $('vramK').textContent = k != null ? gb(k) : '—'; $('vramO').textContent = k != null ? gb(g.used - k) : gb(g.used);
+      $('vramK').parentElement.title = 'Модель, кодировщик промпта и запас. Krea держит их наготове, чтобы следующий кадр шёл без загрузки';
+      $('vramO').parentElement.title = 'Рабочий стол Windows, окно студии и браузеры, а если открыты: Стейбл, Фотошоп, Проявка. Точно по программам: Диспетчер задач → Подробности → «Выделенная память GPU»';
       $('vramBar').parentElement.classList.toggle('hot', pct > 90);
       $('util').textContent = Math.round(g.util) + ' %';
       $('utilBar').style.width = Math.round(g.util) + '%';
@@ -86,7 +92,7 @@ async function pollGpu() {
 function fillModels() {
   const sel = $('model'); sel.innerHTML = '';
   const list = INFO.models.includes(S.model) || !S.model ? INFO.models : [S.model, ...INFO.models];
-  for (const m of list) { const o = el('option', null, short(m)); o.value = m; sel.appendChild(o); }
+  for (const m of list) { const o = el('option', null, niceIn(m, list)); o.value = m; o.title = short(m); sel.appendChild(o); }
   sel.value = S.model;
   modelHint();
 }
@@ -169,12 +175,12 @@ function rememberSpeed(meta, sec) {
 function loraOptions(sel, cur) {
   sel.innerHTML = '';
   const list = INFO.loras.includes(cur) || !cur ? INFO.loras : [cur, ...INFO.loras];
-  for (const l of list) { const o = el('option', null, short(l)); o.value = l; sel.appendChild(o); }
+  for (const l of list) { const o = el('option', null, niceIn(l, list)); o.value = l; o.title = short(l); sel.appendChild(o); }
   sel.value = cur || '';
 }
 function renderLoras() {
   const box = $('loras'); box.innerHTML = '';
-  $('lorasEmpty').hidden = S.loras.length > 0;
+  $('lorasEmpty').hidden = S.loras.length > 0; UI.sync();
   S.loras.forEach((l, i) => {
     const row = el('div', 'lora' + (l.on ? '' : ' off'));
     const l1 = el('div', 'l1'), l2 = el('div', 'l2');
@@ -199,7 +205,7 @@ function fillPresets() {
   const sel = $('preset'); sel.innerHTML = '';
   const o0 = el('option', null, '— свои настройки —'); o0.value = ''; sel.appendChild(o0);
   for (const p of PRESETS) { const o = el('option', null, p.name); o.value = p.id; sel.appendChild(o); }
-  sel.value = PRESETS.some(p => p.id === S.preset) ? S.preset : '';
+  sel.value = PRESETS.some(p => p.id === S.preset) ? S.preset : ''; UI.sync();
   $('presetDel').disabled = !PRESETS.some(p => p.id === sel.value && !p.builtin);
 }
 function applyPreset(id) {
@@ -263,7 +269,7 @@ async function setRef(blob, fname) {
   try {
     $('refTxt').textContent = 'Загружаю…';
     const name = await upload(blob, fname);
-    const url = '/view?' + new URLSearchParams({ filename: name.split('/').pop(), subfolder: name.includes('/') ? name.split('/')[0] : '', type: 'input' });
+    const url = viewUrl({ filename: name.split('/').pop(), subfolder: name.includes('/') ? name.split('/')[0] : '', type: 'input' });
     const [w, h] = await imgSize(url);
     S.ref = { name, w, h, url };
     if (S.format !== 'ref') { S.format = 'ref'; segSet('format', 'ref'); }
@@ -273,10 +279,10 @@ async function setRef(blob, fname) {
 function renderRef() {
   const has = !!S.ref;
   $('refImg').hidden = !has; $('refClear').hidden = !has; $('refTxt').hidden = has; $('refOpts').hidden = !has;
-  $('refTxt').textContent = 'Перетащи картинку, вставь Ctrl+V или кликни';
+  $('refTxt').textContent = 'Брось сюда картинку с нужной позой, кликни или вставь Ctrl+V';
   if (has) $('refImg').src = S.ref.url;
   const like = has || !!SKETCH.size();
-  $('fmtRef').disabled = !like; $('fmtRef').textContent = SKETCH.size() ? 'как набросок' : 'как реф';
+  $('fmtRef').disabled = !like; $('fmtRef').textContent = SKETCH.size() ? 'как набросок' : 'как поза';
   if (!like && S.format === 'ref') { S.format = '3:4'; segSet('format', '3:4'); }
   CHARACTER.draw();
   $('strength').value = S.strength; $('strengthOut').textContent = (+S.strength).toFixed(2);
@@ -310,6 +316,7 @@ function curSize() {
   return [w, h, f];
 }
 function sizeHint() {
+  UI.sync();
   const [w, h, f] = curSize();
   const ref = !!(S.ref && isTurbo(S.model));
   const measured = perFrame(S.model, S.quality, ref);
@@ -319,7 +326,7 @@ function sizeHint() {
   const zoom = !ref && !sk && (twoPass(S.shot) || (CHARACTER.order() || {}).two) ? (S.quality === '1k' ? 1.7 : 1.2) : 1;
   const n = S.mode === 'compare' ? cmpWeights().length * S.cmp.seeds * Math.max(1, S.cmp.loras.length) : S.count;
   const sec = Math.round(per * n * zoom);
-  $('sizeHint').textContent = `${w}×${h}${S.format === 'ref' ? ' (' + f + (SKETCH.size() ? ' как у наброска)' : ' как у рефа)') : ''} · ${n} шт. ≈ ${sec < 90 ? sec + ' с' : Math.round(sec / 60) + ' мин'}`;
+  $('sizeHint').textContent = `${w}×${h}${S.format === 'ref' ? ' (' + f + ')' : ''} · ${S.mode === 'compare' ? n + ' шт. ' : ''}≈ ${sec < 90 ? sec + ' с' : Math.round(sec / 60) + ' мин'}`;
 }
 function cmpWeights() {
   return String(S.cmp.weights || '').split(/[,;\s]+/).map(x => parseFloat(x.replace(',', '.'))).filter(x => !isNaN(x)).slice(0, 10);
@@ -342,7 +349,7 @@ function orderBody(extra = {}) {
   return b;
 }
 async function submit(body) {
-  if (!body.prompt.trim()) { toast('Напиши промпт — или опиши картинку кнопкой ✦'); $('prompt').focus(); return; }
+  if (!body.prompt.trim()) { toast('Напиши промпт или возьми его с картинки: «Промпт по картинке»'); $('prompt').focus(); return; }
   if (body.compare && !body.compare.weights.length) { toast('Впиши веса для сравнения, например: 0, 0.5, 1'); return; }
   if (body.compare && !body.compare.loras.length) { toast('Выбери лору для сравнения'); return; }
   $('go').disabled = true;
@@ -398,7 +405,7 @@ function describeOnce(imageName, attempt, extra) {
   return api('/krea/api/queue', { kind: 'describe', client_id: CID, image: imageName, attempt: attempt || 0, ...extra }).then(r => new Promise((resolve, reject) => {
     const pre = r.prefix || '';
     jobs.set(r.ids[0], { kind: 'describe', resolve: t => { t = cleanDescribed(t); resolve(pre ? (pre + (/^[\s,.;:]/.test(t) ? '' : ' ') + t).trim() : t); }, reject });
-    setTimeout(() => { if (jobs.has(r.ids[0])) { jobs.delete(r.ids[0]); reject(new Error('слишком долго — загляни в 📜 Журнал')); } }, 240000);
+    setTimeout(() => { if (jobs.has(r.ids[0])) { jobs.delete(r.ids[0]); reject(new Error('слишком долго — загляни в Журнал (меню ⋯)')); } }, 240000);
   }));
 }
 async function describe(imageName, btn, extra) {
@@ -434,10 +441,10 @@ async function describeBlob(blob, name) {
 /* ---------------------------------------------------------------- картинки */
 function chipsFor(m) {
   const c = [];
-  if (m.model) c.push(short(m.model).replace(/_bf16|_fp8_scaled/g, ''));
-  for (const l of m.loras || []) c.push(short(l.name).slice(0, 22) + ' ' + l.weight);
+  if (m.model) c.push(nice(m.model));
+  for (const l of m.loras || []) c.push(nice(l.name) + ' ' + l.weight);
   if (m.w) c.push(m.w + '×' + m.h);
-  if (m.ref) c.push('реф: ' + ({ depth: 'глубина', pose: 'скелет', both: 'обе' }[m.control] || m.control) + ' ' + (+m.strength).toFixed(2));
+  if (m.ref) c.push('поза: ' + ({ depth: 'глубина', pose: 'скелет', both: 'обе' }[m.control] || m.control) + ' ' + (+m.strength).toFixed(2));
   return c;
 }
 function makeGroup(m, fresh) {
@@ -450,11 +457,12 @@ function makeGroup(m, fresh) {
   if (m.char) {
     const ch = el('span', 'chip charChip'), who = [m.char, m.char.two].filter(Boolean);
     for (const x of who) { const i = el('img'); i.src = viewUrl({ filename: x.name.split('/').pop(), subfolder: x.name.split('/').slice(0, -1).join('/'), type: 'input' }); i.alt = ''; i.onerror = () => i.remove(); ch.append(i); }
-    ch.append((who.length > 1 ? 'двое ' : 'персонаж ') + (+m.char.strength).toFixed(2)); ch.title = who.map(x => x.desc || '').join('\n\n'); chips.appendChild(ch);
+    ch.append((who.length > 1 ? 'двое ' : 'герой ') + (+m.char.strength).toFixed(2)); ch.title = who.map(x => x.desc || '').join('\n\n'); chips.appendChild(ch);
   }
+  if (m.from) chips.prepend(el('span', 'chip finChip', 'черновик Claude'));
   if (m.sketch) chips.appendChild(el('span', 'chip', SKETCH.chip(m.sketch)));
   if (m.cost) chips.appendChild(COSTUME.chip(m.cost));
-  if (m.finish) chips.appendChild(el('span', 'chip finChip', '✨ доведено до ' + m.finish.size.toUpperCase() + ' · ' + (FIN_STR[m.finish.strength] || '')));
+  if (m.finish) chips.appendChild(el('span', 'chip finChip', 'доведено до ' + m.finish.size.toUpperCase() + ' · ' + (FIN_STR[m.finish.strength] || '')));
   if (m.shot) chips.appendChild(el('span', 'chip', 'план: ' + (SHOTS[m.shot] || m.shot)));
   if (m.light) chips.appendChild(el('span', 'chip', 'свет: ' + LIGHTS.name(m.light)));
   if (m.palette) chips.appendChild(PALETTE.chip(m.palette));
@@ -473,7 +481,7 @@ function makeGroup(m, fresh) {
     format: m.format || S.format, quality: m.quality || S.quality, count: Math.max(1, g.querySelectorAll('.cell').length) , compare: undefined }));
   if (!m.compare && !m.finish) btns.append(again);
   btns.append(reuse);
-  const del = el('button', 'mini danger', '🗑');
+  const del = el('button', 'mini danger'); del.append(ico('trash-2'));
   del.title = 'Убрать всю эту пачку в Корзину Windows';
   del.onclick = async () => {
     const cells = [...g.querySelectorAll('.cell')].filter(c => c._im);
@@ -511,12 +519,12 @@ function fillCell(c, im, meta) {
   if (meta && meta.label) c.appendChild(el('div', 'lab', meta.label));
   c._im = im; c._meta = meta || {};
   const acts = el('div', 'acts');
-  const mk = (t, title, fn) => { const b = el('button', null, t); b.title = title; b.onclick = e => { e.stopPropagation(); fn(); }; acts.appendChild(b); };
-  mk('⧉', 'Копировать (потом Ctrl+V в Проявку)', () => copyCell(c));
-  if (canFinish(meta)) mk('✨', 'Довести до 2K с деталями', () => askFinish(c));
-  mk('◎', 'Взять рефом на позу', () => asRef(c));
-  mk('📁', 'Показать в папке', () => api('/krea/api/open', { subfolder: im.subfolder, filename: im.filename }).catch(e => toast(e.message)));
-  mk('🗑', 'В Корзину Windows', () => trashCells([c]));
+  const mk = (t, title, fn) => { const b = el('button'); b.append(ico(t)); b.title = title; b.onclick = e => { e.stopPropagation(); fn(); }; acts.appendChild(b); };
+  mk('copy', 'Копировать (потом Ctrl+V в Проявку)', () => copyCell(c));
+  if (canFinish(meta)) mk('sparkles', 'Довести до 2K с деталями', () => askFinish(c));
+  mk('person-standing', 'Взять позу', () => asRef(c));
+  mk('folder-open', 'Показать в папке', () => api('/krea/api/open', { subfolder: im.subfolder, filename: im.filename }).catch(e => toast(e.message)));
+  mk('trash-2', 'В Корзину Windows', () => trashCells([c]));
   c.appendChild(acts);
   c.onclick = () => openViewer(c);
   $('emptyState').hidden = true;
@@ -561,6 +569,7 @@ function finHint() {
   const m = finCell._meta, k = 2048 / longSide(m);
   const step = Math.max(0.3, ((perFrame(S.model, '2k', false) || 25) - 4) / 8);   // один шаг кадра 2K
   const sec = Math.round(5 * step + 1);
+  $('finWhat').textContent = { soft: 'Ближе всего к черновику, просто чётче.', mid: 'Чётче и с новой фактурой, лицо почти не меняется.', bold: 'Заметно дорисовывает узоры и фактуру. Лицо и цвет глаз могут поменяться.' }[S.fin.str];
   $('finHint').textContent = `${m.w}×${m.h} → ${Math.round(m.w * k / 16) * 16}×${Math.round(m.h * k / 16) * 16} · примерно ${fmtSec(sec)}`;
 }
 function askFinish(c) {
@@ -660,7 +669,7 @@ function renderLib() {
     box.appendChild(d);
   }
   $('libEmpty').hidden = list.length > 0;
-  $('libEmpty').textContent = LIB.length ? 'Ничего не нашлось.' : 'Пока пусто. Напиши промпт и нажми «＋ Сохранить текущий».';
+  $('libEmpty').textContent = LIB.length ? 'Ничего не нашлось.' : 'Пока пусто. Напиши промпт и нажми «Сохранить текущий».';
 }
 async function toggleLib(on) {
   on = on == null ? $('libPanel').hidden : on;
@@ -727,7 +736,7 @@ async function pollQueue(force) {
     const pid = it[1], ex = it[3] || {}, tag = ex.krea_studio || {};
     if (run) running = pid;
     const d = el('div', 'qi' + (run ? ' run' : ''));
-    const title = tag.kind === 'describe' ? '✦ описать картинку' : (tag.prompt || (ex.client_id || '').includes('krea-studio') ? (tag.prompt || 'рисунок') : 'заказ из ящика (Claude)');
+    const title = tag.kind === 'describe' ? 'Промпт по картинке' : (tag.prompt || (ex.client_id || '').includes('krea-studio') ? (tag.prompt || 'рисунок') : 'заказ из ящика (Claude)');
     d.appendChild(el('div', 't', title));
     const sub = tag.total ? `${(tag.index || 0) + 1} из ${tag.total}${tag.label ? ' · ' + tag.label : ''}` : '';
     d.appendChild(el('div', 's', (run ? 'рисует' : 'ждёт') + (sub ? ' · ' + sub : '')));
@@ -865,9 +874,15 @@ function showV() {
   if (m.label) bits.push(m.label);
   if (m.seed) bits.push('сид ' + m.seed);
   bits.push(...chipsFor(m));
-  if (m.finish) bits.push('✨ доведено: ' + (FIN_STR[m.finish.strength] || ''));
+  if (m.char) bits.push((m.char.two ? 'двое героев ' : 'герой ') + (+m.char.strength).toFixed(2));
+  if (m.cost) bits.push('костюм ' + (+m.cost.strength).toFixed(2));
+  if (m.sketch) bits.push(SKETCH.chip(m.sketch));
+  if (m.shot) bits.push('план: ' + (SHOTS[m.shot] || m.shot));
+  if (m.light) bits.push('свет: ' + LIGHTS.name(m.light));
+  if (m.haze) bits.push(HAZE.label(m.haze));
+  if (m.finish) bits.push('доведено: ' + (FIN_STR[m.finish.strength] || ''));
   $('vBefore').hidden = !m.finish; $('vFinish').hidden = !canFinish(m);
-  $('vInfo').textContent = bits.join(' · ') + (m.prompt ? '\n' + m.prompt : '');
+  $('vPrompt').textContent = m.prompt || ''; $('vInfo').textContent = bits.join('\n');
 }
 function vStep(d) { if (!vCells.length) return; vIdx = (vIdx + d + vCells.length) % vCells.length; showV(); }
 // «Черновик»: пока кнопка нажата, на том же месте и в том же размере — исходная картинка
@@ -879,7 +894,7 @@ function vBefore(on) {
 async function vCopy() { return copyCell(vCells[vIdx]); }
 async function asRef(c) {
   const b = await (await fetch(viewUrl(c._im))).blob();
-  await setRef(b, 'ref_from_' + c._im.filename); toast('Взяла рефом на позу');
+  UI.open('ref'); await setRef(b, 'ref_from_' + c._im.filename); toast('Взяла позу');
 }
 async function copyCell(c) {
   try {
@@ -923,7 +938,8 @@ async function init() {
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { pollGpu(); pollQueue(true); } });
   fp8Poll();
   connectWs(); loadGallery();
-  if (INFO.version) $('engine').title = 'Версия студии ' + INFO.version.version;
+  if (INFO.version) $('verTxt').textContent = 'Версия студии ' + INFO.version.version;
+  UI.init();
   checkUpdate(); setInterval(checkUpdate, 3 * 3600 * 1000);
 }
 
@@ -935,7 +951,7 @@ async function checkUpdate() {
     UPD = u;
     $('updBtn').hidden = !u.available;
     if (u.available) {
-      $('updBtn').textContent = '⬆ Обновить до ' + u.latest.version;
+      $('updBtn').textContent = 'Обновить до ' + u.latest.version;
       $('updBtn').title = 'Что нового: ' + updNotes(u).join('; ');
     }
     // только что обновились — скажем, что встало
@@ -984,7 +1000,7 @@ async function doUpdate() {
     }
   } catch (e) {
     toast('Обновление не встало: ' + e.message, 8000);
-    $('updBtn').disabled = false; $('updBtn').textContent = '⬆ Обновить до ' + UPD.latest.version;
+    $('updBtn').disabled = false; $('updBtn').textContent = 'Обновить до ' + UPD.latest.version;
   }
 }
 function modeUi() {
@@ -1022,7 +1038,7 @@ $('seed').oninput = () => { S.seed = $('seed').value.replace(/\D/g, ''); $('seed
 let lastSeed = null;   // сид последней готовой картинки
 function seedUi() {
   const on = S.seed !== '';
-  $('seedLock').textContent = on ? '🔒' : '🔓';
+  $('seedLock').replaceChildren(ico(on ? 'lock' : 'lock-open'));
   $('seedLock').title = on ? 'Сид зафиксирован — нажми, чтобы снова был случайный' : 'Зафиксировать сид (возьму сид последней картинки)';
   $('seedBox').classList.toggle('locked', on);
 }
@@ -1058,10 +1074,10 @@ document.addEventListener('paste', e => {
     if (!hasImg) return;
   }
   const it = [...(e.clipboardData.items || [])].find(i => i.type.startsWith('image/'));
-  if (it && $('charCard').contains(document.activeElement)) { e.preventDefault(); CHARACTER.set(it.getAsFile(), 'paste_' + Date.now() + '.png'); return; }
-  if (it && $('skCard').contains(document.activeElement)) { e.preventDefault(); SKETCH.set(it.getAsFile(), 'paste_' + Date.now() + '.png'); return; }
-  if (it && $('costCard').contains(document.activeElement)) { e.preventDefault(); COSTUME.set(it.getAsFile(), 'paste_' + Date.now() + '.png'); return; }
-  if (it) { e.preventDefault(); setRef(it.getAsFile(), 'paste_' + Date.now() + '.png'); }
+  if (it && UI.now() === 'char') { e.preventDefault(); CHARACTER.set(it.getAsFile(), 'paste_' + Date.now() + '.png'); return; }
+  if (it && UI.now() === 'sk') { e.preventDefault(); SKETCH.set(it.getAsFile(), 'paste_' + Date.now() + '.png'); return; }
+  if (it && UI.now() === 'cost') { e.preventDefault(); COSTUME.set(it.getAsFile(), 'paste_' + Date.now() + '.png'); return; }
+  if (it) { e.preventDefault(); UI.open('ref'); setRef(it.getAsFile(), 'paste_' + Date.now() + '.png'); }
 });
 
 $('stopAll').onclick = stopAll;
@@ -1096,15 +1112,15 @@ $('vFolder').onclick = () => { const c = vCells[vIdx]; api('/krea/api/open', { s
 $('vSeed').onclick = () => { const m = vCells[vIdx]._meta || {}; if (!m.seed) return toast('У этой картинки сид не записан'); setSeed(m.seed); toast('Сид зафиксирован: ' + m.seed); };
 $('vAsChar').onclick = async () => {
   const c = vCells[vIdx], b = await (await fetch(viewUrl(c._im))).blob();
-  $('viewer').hidden = true; CHARACTER.set(b, 'char_from_' + c._im.filename);
+  $('viewer').hidden = true; UI.open('char'); CHARACTER.set(b, 'char_from_' + c._im.filename);
 };
 $('vAsSketch').onclick = async () => {
   const c = vCells[vIdx], b = await (await fetch(viewUrl(c._im))).blob();
-  $('viewer').hidden = true; await SKETCH.set(b, 'sketch_from_' + c._im.filename); toast('Взяла наброском');
+  $('viewer').hidden = true; UI.open('sk'); await SKETCH.set(b, 'sketch_from_' + c._im.filename); toast('Взяла наброском');
 };
 $('vAsCost').onclick = async () => {
   const c = vCells[vIdx], b = await (await fetch(viewUrl(c._im))).blob();
-  $('viewer').hidden = true; COSTUME.set(b, 'cost_from_' + c._im.filename);
+  $('viewer').hidden = true; UI.open('cost'); COSTUME.set(b, 'cost_from_' + c._im.filename);
 };
 $('vTake').onclick = () => { takeSettings(vCells[vIdx]._meta || {}); $('viewer').hidden = true; };
 $('vAsRef').onclick = async () => { await asRef(vCells[vIdx]); $('viewer').hidden = true; };
@@ -1120,7 +1136,7 @@ $('vDel').onclick = vDelete;
 $('vFinish').onclick = () => askFinish(vCells[vIdx]);
 $('vBefore').onpointerdown = e => { $('vBefore').setPointerCapture(e.pointerId); vBefore(true); };
 $('vBefore').onpointerup = $('vBefore').onpointercancel = () => vBefore(false);
-segOn('finStr', v => { S.fin.str = v; });
+segOn('finStr', v => { S.fin.str = v; finHint(); });
 $('finNo').onclick = () => { $('finDlg').hidden = true; };
 $('finYes').onclick = runFinish;
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('finDlg').hidden) { e.stopImmediatePropagation(); $('finDlg').hidden = true; } }, true);
@@ -1140,7 +1156,7 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Delete' && $('dlg').hidden) { e.preventDefault(); vDelete(); }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c') { e.preventDefault(); vCopy(); }
 });
-$('viewer').addEventListener('click', e => { if (e.target.id === 'viewer') $('viewer').hidden = true; });
+$('viewer').addEventListener('click', e => { if (e.target.id === 'vStage') $('viewer').hidden = true; });
 
 PALETTE.init({ change: () => { HAZE.draw(); saveSoon(); }, toast, dropZone });
 HAZE.init(saveSoon);
