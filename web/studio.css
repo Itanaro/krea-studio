@@ -300,3 +300,8 @@ input[type=range] { accent-color: var(--brand); padding: 0; background: transpar
 .ltGrid button:hover { color: var(--ink); } .ltGrid button:hover i { border-color: var(--brand); }
 .ltGrid button.on { color: var(--brand-2); font-weight: 650; }
 .ltGrid button.on i { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--brand); }
+
+/* ---------- план ---------- */
+.shotRow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+.shotRow.dim .seg { opacity: .4; pointer-events: none; }
+.shotRow .hint { margin: 0; }
