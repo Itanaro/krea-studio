@@ -7,13 +7,14 @@
 В конце общий тон и цвет возвращаются от черновика (узел Tone): меняются только детали."""
 import math
 
-STRENGTH = {"soft": 0.35, "mid": 0.5, "bold": 0.62}   # sigma первого прохода
+# sigma первого прохода, подобрано на 4090 (22.12.2026): с 0.35 у 1K меняется цвет глаз, с 0.5 на коже лезут точки и меняются узоры
+STRENGTH = {"soft": 0.2, "mid": 0.3, "bold": 0.45}
 SECOND = 0.8        # 4K: второй проход (куски) слабее первого
 STEPS = 5
 TILE_PX = 1664 * 2176    # площадь куска (чуть больше кадра 2K)
 OVERLAP = 192            # минимальный нахлёст кусков, пикселей
 LONG = {"2k": 2048, "4k": 4096}
-SUFFIX = " Finely detailed, crisp textures of skin, hair and fabric."
+SUFFIX = " Fine crisp details."   # слова про фактуру кожи рисуют родинки и пятна
 
 
 def target(w, h, size):
@@ -108,7 +109,7 @@ class Tiles:
 
 
 class Tone:
-    """Узел: общий цвет и свет — от черновика, детали — новые."""
+    """Узел: общий свет — от черновика (крупные пятна), цвет — тоже, но мельче (глаза, губы, кожа); детали — новые."""
     CATEGORY, FUNCTION, RETURN_TYPES = "krea_studio", "run", ("IMAGE",)
 
     @classmethod
@@ -119,10 +120,15 @@ class Tone:
         import torch.nn.functional as F
         a, b = image[..., :3].movedim(-1, 1).float(), source[..., :3].movedim(-1, 1).float()
         H, W = a.shape[-2:]
-        size = (max(4, round(H / max(H, W) * 48)), max(4, round(W / max(H, W) * 48)))
-        d = F.interpolate(b, size=size, mode="area") - F.interpolate(a, size=size, mode="area")
-        d = F.avg_pool2d(F.pad(d, (1, 1, 1, 1), mode="replicate"), 3, 1)   # без пятен на границах клеток
-        return ((a + F.interpolate(d, size=(H, W), mode="bicubic", align_corners=False)).clamp(0, 1).movedim(1, -1),)
+
+        def diff(n):
+            size = (max(4, round(H / max(H, W) * n)), max(4, round(W / max(H, W) * n)))
+            d = F.interpolate(b, size=size, mode="area") - F.interpolate(a, size=size, mode="area")
+            d = F.avg_pool2d(F.pad(d, (1, 1, 1, 1), mode="replicate"), 3, 1)   # без пятен на границах клеток
+            y = 0.299 * d[:, :1] + 0.587 * d[:, 1:2] + 0.114 * d[:, 2:3]
+            return tuple(F.interpolate(x, size=(H, W), mode="bicubic", align_corners=False) for x in (y, d - y))
+        out = a + diff(48)[0] + diff(256)[1]
+        return (out.clamp(0, 1).movedim(1, -1),)
 
 
 NODES = {"KreaStudioTiles": Tiles, "KreaStudioTone": Tone}
