@@ -15,6 +15,7 @@
   /krea/api/update/*     — обновление из публичного репо github.com/Itanaro/krea-studio
   /krea/api/thumb        — маленькое превью картинки (кэш в output\\krea_studio\\.thumbs)
   /krea/api/char/*       — персонаж: вырезать лицо, скачать лору сходства (character.py)
+  /krea/api/sketch/*     — набросок: понять вид, скачать лору линий (sketch.py)
   /krea/api/fp8/*        — сделать быструю копию модели fp8 (fp8.py)
 Очередь, прогресс и отмена — родные ComfyUI (/queue, /interrupt, /ws).
 Картинки: ComfyUI\\output\\krea_studio\\ДАТА\\…png, настройки зашиты в сам PNG.
@@ -44,6 +45,11 @@ try:
 except Exception:
     CHAR = None
 
+try:
+    from . import sketch as SKETCH
+except Exception:
+    SKETCH = None
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 WEB = os.path.join(HERE, "web")
 # D:\ComfyUI  (base_path = D:\ComfyUI\ComfyUI_windows_portable\ComfyUI)
@@ -63,7 +69,7 @@ TE = "qwen3vl_4b_fp8_scaled.safetensors"
 VAE = "qwen_image_vae.safetensors"
 POSE_LORA = "krea2_turbo_openpose_controlnet.safetensors"
 DEPTH_LORA = "krea2_depth_control_lora.safetensors"
-CONTROL_LORAS = {POSE_LORA, DEPTH_LORA} | ({CHAR.REID} if CHAR else set())
+CONTROL_LORAS = {POSE_LORA, DEPTH_LORA} | ({CHAR.REID} if CHAR else set()) | ({SKETCH.LORA} if SKETCH else set())
 NEG = ("oversaturated, HDR, overly sharp, plastic skin, glossy skin, airbrushed, 3d render, CGI, cartoon, anime, "
        "deformed hands, extra fingers, fused fingers, extra limbs, duplicated person, extra faces, "
        "game UI, dialogue box, text box, buttons, interface, frame, text, logo, watermark, lowres, blurry face, cross-eyed")
@@ -151,7 +157,8 @@ def draw_graph(o, seed, prefix):
     ref = o.get("ref") or ""
     control = o.get("control") or "depth"
     strength = float(o.get("strength", 1.0))
-    shot = (o.get("shot") or "") if SHOT and not ref else ""   # с рефом позы кадрирование задаёт реф
+    sk = o.get("sketch") if SKETCH and PAL else None
+    shot = (o.get("shot") or "") if SHOT and not ref and not sk else ""   # с рефом позы и наброском кадрирование задают они
     zoom = bool(shot and PAL and CHAR and SHOT.two_pass(shot))
     fw, fh = o["w"], o["h"]
     if zoom and fw * fh > 1.6e6:   # крупный в 2K: первый проход — в половинном размере, второй — в полном
@@ -159,6 +166,11 @@ def draw_graph(o, seed, prefix):
     char = o.get("char") if CHAR else None
     if char and ref:   # картинку героя и скелет одним проходом не подать: с персонажем позу держит глубина
         control = "depth"
+    # рисунок линиями ведёт лора (sketch.py); место рефа одно, поэтому с персонажем и скелетом — без неё
+    lines = bool(sk and sk["kind"] == "lines" and sk.get("lora", 1) and is_turbo(model) and not char and not (ref and control != "depth"))
+    big = lines and fw * fh > 1.1e6   # реф линий больше 1 Мп узел ужимает, и он съезжает: сначала 1K, потом дорисовка в 2K
+    if big:
+        o = dict(o, w=fw // 2, h=fh // 2)
     use_pose = bool(ref) and control in ("pose", "both")
     use_depth = bool(ref) and control in ("depth", "both")
     g = {
@@ -183,6 +195,7 @@ def draw_graph(o, seed, prefix):
         nid = str(400 + i)
         g[nid] = {"class_type": "LoraLoaderModelOnly", "inputs": {"model": m, "lora_name": l["name"], "strength_model": float(l.get("weight", 1.0))}}
         m = [nid, 0]
+    m_plain = m
     if use_depth:
         g["50"] = {"class_type": "DepthAnythingV2Preprocessor", "inputs": {"image": ["20", 0], "ckpt_name": "depth_anything_v2_vitl.pth", "resolution": 1024}}
         g["51"] = {"class_type": "Krea2ControlLoRALoader", "inputs": {"model": m, "lora_name": DEPTH_LORA, "strength": strength}}
@@ -222,21 +235,48 @@ def draw_graph(o, seed, prefix):
         g["5"] = {"class_type": "CLIPTextEncode", "inputs": {"clip": ["2", 0], "text": text}}
         g["6"] = {"class_type": "CLIPTextEncode", "inputs": {"clip": ["2", 0], "text": neg}}
         pos, ng = ["5", 0], ["6", 0]
+    if sk and not lines:   # начинаем с самого наброска, от палитры и дымки остаются слова
+        base = PAL.paint(pal, o["w"], o["h"], seed, haze) if sk["kind"] == "lines" and (pal or haze) else None
+        start = (SKETCH.save(folder_paths.get_input_directory(), sk, o["w"], o["h"], "start", base), SKETCH.sigma(sk))
+    else:
+        pal_m, haze_m = (x if x and x.get("map", True) else None for x in (pal, haze))
+        # палитра и дымка: начинаем с шума, сквозь который просвечивает карта цвета (см. palette.py)
+        start = (PAL.save_map(pal_m, o["w"], o["h"], seed, folder_paths.get_input_directory(), haze_m), PAL.sigma0(pal_m, haze_m)) if pal_m or haze_m else None
     g["8"] = {"class_type": "KSampler", "inputs": {
         "model": m, "positive": pos, "negative": ng, "latent_image": ["7", 0], "seed": seed,
         "steps": int(o["steps"]), "cfg": float(o["cfg"]), "sampler_name": "euler", "scheduler": "simple", "denoise": 1.0}}
-    pal_m, haze_m = (x if x and x.get("map", True) else None for x in (pal, haze))
-    if pal_m or haze_m:
-        # палитра и дымка: начинаем с шума, сквозь который просвечивает карта цвета (см. palette.py)
-        name = PAL.save_map(pal_m, o["w"], o["h"], seed, folder_paths.get_input_directory(), haze_m)
-        g["60"] = {"class_type": "LoadImage", "inputs": {"image": name}}
-        g["61"] = {"class_type": "VAEEncode", "inputs": {"pixels": ["60", 0], "vae": ["3", 0]}}
-        g["62"] = {"class_type": "ManualSigmas", "inputs": {"sigmas": PAL.sigmas(PAL.sigma0(pal_m, haze_m), int(o["steps"]))}}
+    if start or lines:
+        if start:
+            g["60"] = {"class_type": "LoadImage", "inputs": {"image": start[0]}}
+            g["61"] = {"class_type": "VAEEncode", "inputs": {"pixels": ["60", 0], "vae": ["3", 0]}}
+        g["62"] = {"class_type": "ManualSigmas", "inputs": {"sigmas": PAL.sigmas(start[1] if start else 1.0, int(o["steps"]))}}
         g["63"] = {"class_type": "KSamplerSelect", "inputs": {"sampler_name": "euler"}}
         g["8"] = {"class_type": "SamplerCustom", "inputs": {
             "model": m, "add_noise": True, "noise_seed": seed, "cfg": float(o["cfg"]), "positive": pos, "negative": ng,
-            "sampler": ["63", 0], "sigmas": ["62", 0], "latent_image": ["61", 0]}}
-    g["9"] = {"class_type": "VAEDecode", "inputs": {"samples": ["8", 0], "vae": ["3", 0]}}
+            "sampler": ["63", 0], "sigmas": ["62", 0], "latent_image": ["61" if start else "7", 0]}}
+    if lines:
+        # первые шаги ведёт лора линий, дальше та же модель без неё
+        g["80"] = {"class_type": "LoadImage", "inputs": {"image": SKETCH.save(folder_paths.get_input_directory(), sk, o["w"], o["h"], "ref")}}
+        g["81"] = {"class_type": "Krea2OstrisEditModelPatch", "inputs": {"model": m, "kv_cache": True}}
+        g["82"] = {"class_type": "LoraLoaderModelOnly", "inputs": {"model": ["81", 0], "lora_name": SKETCH.LORA, "strength_model": float(sk.get("lora", 1))}}
+        for a, b, t in (("83", "85", text), ("84", "86", neg)):
+            g[a] = {"class_type": "TextEncodeKrea2OstrisEdit", "inputs": {"clip": ["2", 0], "prompt": t, "vae": ["3", 0], "image1": ["80", 0]}}
+            g[b] = {"class_type": "FluxKontextMultiReferenceLatentMethod", "inputs": {"conditioning": [a, 0], "reference_latents_method": "index_timestep_zero"}}
+        k, n = SKETCH.lead(sk, int(o["steps"])), int(o["steps"])
+        g["8"]["inputs"].update(model=["82", 0], positive=["85", 0], negative=["86", 0])
+        if k < n:
+            g["87"] = {"class_type": "SplitSigmas", "inputs": {"sigmas": ["62", 0], "step": k}}
+            g["8"]["inputs"]["sigmas"] = ["87", 0]
+            g["88"] = dict(g["8"], inputs=dict(g["8"]["inputs"], model=m, positive=pos, negative=ng, add_noise=False, sigmas=["87", 1], latent_image=["8", 0]))
+    g["9"] = {"class_type": "VAEDecode", "inputs": {"samples": ["88" if "88" in g else "8", 0], "vae": ["3", 0]}}
+    if big:
+        g["90"] = {"class_type": "ImageScale", "inputs": {"image": ["9", 0], "upscale_method": "lanczos", "width": fw, "height": fh, "crop": "disabled"}}
+        g["91"] = {"class_type": "VAEEncode", "inputs": {"pixels": ["90", 0], "vae": ["3", 0]}}
+        g["92"] = {"class_type": "ManualSigmas", "inputs": {"sigmas": PAL.sigmas(float(sk.get("refine", 0.6)), max(4, round(int(o["steps"]) * 0.6)))}}
+        g["93"] = {"class_type": "SamplerCustom", "inputs": {
+            "model": m_plain, "add_noise": True, "noise_seed": seed + 1, "cfg": float(o["cfg"]), "positive": pos, "negative": ng,
+            "sampler": ["63", 0], "sigmas": ["92", 0], "latent_image": ["91", 0]}}
+        g["94"] = {"class_type": "VAEDecode", "inputs": {"samples": ["93", 0], "vae": ["3", 0]}}
     if zoom:
         # по пояс и ближе: вырезаем кадр от найденных лиц, увеличиваем и дорисовываем (см. shot.py)
         g["70"] = {"class_type": "KreaStudioShotCrop", "inputs": {"image": ["9", 0], "shot": shot}}
@@ -249,7 +289,7 @@ def draw_graph(o, seed, prefix):
             "sampler": ["74", 0], "sigmas": ["73", 0], "latent_image": ["72", 0]}}
         g["76"] = {"class_type": "VAEDecode", "inputs": {"samples": ["75", 0], "vae": ["3", 0]}}
         g["77"] = {"class_type": "KreaStudioShotPick", "inputs": {"image": ["9", 0], "crop": ["70", 0], "always": o["w"] != fw, "refined": ["76", 0]}}
-    g["10"] = {"class_type": "SaveImage", "inputs": {"images": ["77" if zoom else "9", 0], "filename_prefix": prefix}}
+    g["10"] = {"class_type": "SaveImage", "inputs": {"images": ["94" if big else "77" if zoom else "9", 0], "filename_prefix": prefix}}
     return g
 
 
@@ -323,7 +363,8 @@ def _ref_size(name):
     try:
         from PIL import Image
         with Image.open(os.path.join(folder_paths.get_input_directory(), name)) as im:
-            return im.width, im.height
+            turned = im.getexif().get(274, 1) >= 5   # фото с телефона, лежащее на боку
+            return (im.height, im.width) if turned else (im.width, im.height)
     except Exception:
         return None
 
@@ -372,7 +413,7 @@ async def _info(request):
     return web.json_response({
         "models": models, "loras": _loras(), "formats": list(FORMATS),
         "home": HOME, "has_describe": "TextGenerate" in _node_names(), "version": _version(),
-        "vram_mb": _vram_mb(), "fp8": await _fp8_info(models), "char": _char_info(),
+        "vram_mb": _vram_mb(), "fp8": await _fp8_info(models), "char": _char_info(), "sketch": _sketch_info(),
     })
 
 
@@ -383,6 +424,39 @@ def _char_info():
     ok = CHAR.NODES <= _node_names()
     p = folder_paths.get_full_path("loras", CHAR.REID)
     return {"supported": ok, "ready": bool(ok and p and os.path.getsize(p) == CHAR.REID_SIZE), "size_mb": round(CHAR.REID_SIZE / 1e6), "dl": CHAR.status()}
+
+
+def _sketch_info():
+    """Слот «Набросок»: supported — работает, ready — скачана лора для рисунка линиями (без неё линии держатся хуже)."""
+    if SKETCH is None or PAL is None:
+        return {"supported": False, "ready": False}
+    p = folder_paths.get_full_path("loras", SKETCH.LORA)
+    ok = SKETCH.NODES <= _node_names() and p and os.path.getsize(p) == SKETCH.LORA_SIZE
+    return {"supported": True, "ready": bool(ok), "size_mb": round(SKETCH.LORA_SIZE / 1e6), "dl": SKETCH.DL.status()}
+
+
+@routes.get("/krea/api/sketch/status")
+async def _sketch_status(request):
+    return web.json_response(_sketch_info())
+
+
+@routes.post("/krea/api/sketch/download")
+async def _sketch_download(request):
+    if not _sketch_info()["ready"]:
+        SKETCH.DL.start(folder_paths.get_folder_paths("loras")[0])
+    return web.json_response(_sketch_info())
+
+
+@routes.post("/krea/api/sketch/look")
+async def _sketch_look(request):
+    """{image: имя во входной папке} -> {kind: lines|color, w, h}"""
+    o = await request.json()
+    try:
+        sk = SKETCH.clean({"name": o.get("image")}, folder_paths.get_input_directory())
+        w, h = _ref_size(sk["name"])
+    except (ValueError, TypeError) as e:
+        return web.json_response({"error": str(e)}, status=400)
+    return web.json_response({"kind": sk["kind"], "w": w, "h": h})
 
 
 @routes.get("/krea/api/char/status")
@@ -700,7 +774,7 @@ async def _trash(request):
 async def _queue(request):
     """{kind: draw|describe, client_id, ...}
     draw: model, loras, prompt, format, quality(1k|2k), count, seed(None=случайный), steps, cfg,
-          ref, control, strength, palette, haze и light {см. palette.py}, shot {см. shot.py}, char {name, strength, desc} (см. character.py), compare {lora, weights[]} — сравнение лоры по весам (один сид).
+          ref, control, strength, palette, haze и light {см. palette.py}, shot {см. shot.py}, char {name, strength, desc} (см. character.py), sketch {name, kind, free} (см. sketch.py), compare {lora, weights[]} — сравнение лоры по весам (один сид).
     describe: image."""
     o = await request.json()
     cid = o.get("client_id") or "krea-studio"
@@ -736,11 +810,20 @@ async def _queue(request):
                 raise ValueError("Для «Персонажа» не хватает лоры сходства: скачай её кнопкой в слоте или выключи слот")
         except ValueError as e:
             raise web.HTTPBadRequest(text=json.dumps({"error": str(e)}, ensure_ascii=False), content_type="application/json")
-    w, h, fmt = size_for(o.get("format") or "3:4", o.get("quality") or "2k", _ref_size(ref) if ref else None)
+    sketch = None
+    if SKETCH and PAL and o.get("sketch"):
+        try:
+            sketch = SKETCH.clean(o["sketch"], folder_paths.get_input_directory())
+        except ValueError as e:
+            raise web.HTTPBadRequest(text=json.dumps({"error": str(e)}, ensure_ascii=False), content_type="application/json")
+        if sketch and not _sketch_info()["ready"]:
+            sketch["lora"] = 0
+    like = sketch["name"] if sketch else ref
+    w, h, fmt = size_for(o.get("format") or "3:4", o.get("quality") or "2k", _ref_size(like) if like else None)
     d_steps, d_cfg = model_defaults(model, bool(ref))
-    base = dict(o, prompt=prompt, w=w, h=h, format=fmt, char=char,
+    base = dict(o, prompt=prompt, w=w, h=h, format=fmt, char=char, sketch=sketch,
                 palette=PAL.clean(o.get("palette")) if PAL else None, light=o.get("light") if PAL and o.get("light") in PAL.LIGHTS else None,
-                shot=o.get("shot") if SHOT and o.get("shot") in SHOT.SHOTS and not ref else None,
+                shot=o.get("shot") if SHOT and o.get("shot") in SHOT.SHOTS and not ref and not sketch else None,
                 haze=PAL.clean_haze(o.get("haze")) if PAL else None,
                 steps=int(o.get("steps") or d_steps), cfg=float(o.get("cfg") or d_cfg))
     day = datetime.datetime.now().strftime("%Y-%m-%d")
@@ -782,7 +865,9 @@ async def _queue(request):
     for i, (st, sd, label) in enumerate(jobs):
         seeds.append(sd)
         meta = {k: st.get(k) for k in ("prompt", "model", "loras", "format", "quality", "w", "h", "steps", "cfg",
-                                        "ref", "control", "strength", "preset", "palette", "haze", "light", "shot", "char")}
+                                        "ref", "control", "strength", "preset", "palette", "haze", "light", "shot", "char", "sketch")}
+        if st.get("sketch"):   # без служебных пометок: «Ещё раз» решит заново, есть ли лора линий
+            meta["sketch"] = {k: st["sketch"][k] for k in ("name", "kind", "free")}
         meta.update(seed=sd, group=group, index=i, label=label, compare=bool(label), cols=cols or None)
         tag = {"kind": "draw", "group": group, "index": i, "total": len(jobs), "label": label,
                "prompt": st["prompt"][:120], "seed": sd}

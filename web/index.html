@@ -100,6 +100,34 @@
     <canvas id="hzMap" title="Перетащи кружок: где дымка гуще всего" hidden></canvas>
   </section>
 
+  <section class="card" id="skCard" hidden>
+    <div class="h">✏️ Набросок
+      <span class="hbtns"><button class="mini" id="skClear" hidden>убрать</button><button class="tg" id="skOn" title="Включить / выключить, не убирая картинку" hidden></button></span>
+    </div>
+    <div class="drop" id="skDrop" tabindex="0" title="Грубый скетч, цветные пятна или фотобаш: Krea дорисует, композиция останется">
+      <img id="skImg" alt="" hidden>
+      <div class="dropTxt" id="skTxt"></div>
+    </div>
+    <input type="file" id="skFile" accept="image/*" hidden>
+    <div id="skOpts" hidden>
+      <div class="seg full" id="skKind">
+        <button data-v="lines" title="Рисунок линиями на бумаге: держится контур, цвет придумает Krea">Линии</button>
+        <button data-v="color" title="Пятна, покрас или фотобаш: держатся и формы, и цвета">Цвет / фотобаш</button>
+      </div>
+      <div id="skGet" hidden>
+        <button class="btn ghost wide" id="skGetBtn"></button>
+        <div class="hint" id="skGetHint"></div>
+      </div>
+      <label class="slider" title="Насколько далеко Krea может уйти от наброска">
+        <span>Свобода</span>
+        <input type="range" id="skFree" min="0" max="1" step="0.05" value="0.5">
+        <output id="skFreeOut">50%</output>
+      </label>
+      <div class="hint" id="skWord"></div>
+      <button class="btn ghost wide" id="skAsk" title="Посмотреть на набросок и написать промпт">✦ Промпт по наброску</button>
+    </div>
+  </section>
+
   <section class="card" id="charCard" hidden>
     <div class="h">🧍 Персонаж
       <span class="hbtns"><button class="mini" id="charClear" hidden>убрать</button><button class="tg" id="charOn" title="Включить / выключить, не убирая картинку" hidden></button></span>
@@ -227,7 +255,7 @@
           <button data-v="bust" title="Голова и плечи">По грудь</button>
           <button data-v="close" title="Лицо почти во весь кадр. Рисуется в два прохода, поэтому чуть дольше">Крупный</button>
         </div>
-        <span class="hint" id="shotHint" hidden>кадрирование задаёт реф</span>
+        <span class="hint" id="shotHint" hidden></span>
       </div>
 
       <div class="actions">
@@ -267,6 +295,7 @@
       <button class="btn ghost" id="vCopy" title="Ctrl+C">Копировать</button>
       <button class="btn ghost" id="vFolder">Показать в папке</button>
       <button class="btn ghost" id="vAsRef">Взять рефом</button>
+      <button class="btn ghost" id="vAsSketch" title="Рисовать поверх этой картинки: композиция останется, остальное по промпту">Взять наброском</button>
       <button class="btn ghost" id="vAsChar" title="Взять героя с этой картинки в слот «Персонаж»">Взять персонажем</button>
       <button class="btn ghost" id="vTake">Взять настройки</button>
       <button class="btn ghost" id="vSeed" title="Рисовать дальше с этим сидом">🔒 Этот сид</button>
@@ -302,6 +331,7 @@
 <input type="file" id="anyFile" accept="image/*" hidden>
 <script src="/krea/static/palette.js"></script>
 <script src="/krea/static/character.js"></script>
+<script src="/krea/static/sketch.js"></script>
 <script src="/krea/static/studio.js"></script>
 </body>
 </html>
