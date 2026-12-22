@@ -359,9 +359,10 @@ def draw_graph(o, seed, prefix):
         if o["w"] != fw:
             g["103"] = {"class_type": "ImageScale", "inputs": {"image": seen, "upscale_method": "lanczos", "width": fw, "height": fh, "crop": "disabled"}}
             seen = ["103", 0]
+        sg = CAST.SIGMA_CLOSE if char.get("duo") == "close" else CAST.SIGMA
         g["104"] = {"class_type": "KreaStudioCastSeat", "inputs": {"cond": pos, "image": seen}}
         g["105"] = {"class_type": "VAEEncode", "inputs": {"pixels": seen, "vae": ["3", 0]}}
-        g["106"] = {"class_type": "ManualSigmas", "inputs": {"sigmas": PAL.sigmas(CAST.SIGMA, max(4, round(int(o["steps"]) * CAST.SIGMA)))}}
+        g["106"] = {"class_type": "ManualSigmas", "inputs": {"sigmas": PAL.sigmas(sg, max(4, round(int(o["steps"]) * sg)))}}
         g["107"] = {"class_type": "KSamplerSelect", "inputs": {"sampler_name": "euler"}}
         g["108"] = {"class_type": "SamplerCustom", "inputs": {
             "model": m, "add_noise": True, "noise_seed": seed + 1, "cfg": float(o["cfg"]), "positive": ["104", 0], "negative": ng,

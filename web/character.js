@@ -184,13 +184,13 @@ const CHARACTER = (() => {
     order() {
       const c = cur(), t = cur(1); if (!active()) return null;
       const o = { name: c.name, strength: +C.strength, desc: c.desc || '' };
-      return duo() ? Object.assign(o, { two: { name: t.name, desc: t.desc || '' }, points: C.points.map(p => p.slice()) }) : o;
+      return duo() ? Object.assign(o, { two: { name: t.name, desc: t.desc || '' }, points: C.points.map(p => p.slice()), duo: C.duo === 'close' ? 'close' : 'free' }) : o;
     },
     /** из настроек готовой картинки */
     from(m) {
       if (!m || !m.name) return Object.assign({}, C, { on: false });
       const one = x => [{ name: x.name, kind: 'face', desc: x.desc || '' }];
-      return { on: true, crops: one(m), sel: 0, strength: m.strength || 1, points: m.points || SEATS(), seatRef: S.ref ? S.ref.name : '',
+      return { on: true, crops: one(m), sel: 0, strength: m.strength || 1, points: m.points || SEATS(), duo: m.duo || 'free', seatRef: S.ref ? S.ref.name : '',
         two: m.two ? { open: true, crops: one(m.two), sel: 0 } : { open: false, crops: [], sel: 0 } };
     },
     /** описание ещё пишется — «Нарисовать» его дождётся */
