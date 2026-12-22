@@ -15,7 +15,7 @@
 Два режима картинок (CastModel, joint). joint=False: картинки проходят модель один раз сами по себе (t=0), дальше берутся
 из запаса — так учили ReID (kv_cache у ostris). joint=True: картинки идут вместе с кадром на каждом шаге и видят его —
 для лор, которые учили без kv_cache."""
-import json, math
+import json, math, re
 
 NODES = {}
 try:
@@ -55,26 +55,41 @@ def places(points):
 
 
 def _low(d):
-    return d[0].lower() + d[1:] if d else d
+    return d[0].lower() + d[1:] if d.split(" ")[0] in ("A", "An", "The") else d
+
+
+def who(desc):
+    """Кто это в двух словах — начало описания: «a man of East Asian ethnicity»."""
+    d = desc.strip()
+    m = re.search(r"\b(young |old |elderly |little )?(wom[ae]n|man|girl|boy|lady|male|female)\b", d, re.I)
+    if not m:
+        return ""
+    w = m.group(0).lower().replace("female", "woman")
+    return ("an " if w[0] in "aeiou" else "a ") + ("man" if w == "male" else w)
 
 
 def texts(prompt, descs, points):
-    """-> (общий текст, [личный текст А, личный Б])"""
+    """-> (общий текст, [личный текст А, личный Б]).
+    В общем — сцена и кто с какой стороны, без внешности (с внешностью кадры выходят скованнее). Стороны стоят первыми:
+    иначе Krea сажает слева того, кто раньше назван в промпте, и героям достаются чужие тела."""
     pl = places(points)
     d = [x.strip().rstrip(".") for x in descs]
     p = prompt.strip()
     p += "" if p[-1:] in ".!?" else "."
-    who = "; ".join(f"{pl[i]}, {_low(d[i])}" for i in range(2) if d[i])
-    common = p + (f" Two people in the picture: {who}." if who else "")
+    n = [who(x) for x in d]
+    first = [0, 1] if pl[0] in ("on the left", "at the top") else [1, 0]
+    side = ", ".join(f"{n[i]} {pl[i]}" for i in first) if all(n) and n[0] != n[1] else ""
+    common = (side[0].upper() + side[1:] + ". " if side else "") + p
     own = [f"{p} The person {pl[i]} is {_low(d[i]) or 'the character from the picture'}." for i in range(2)]
     return common, own
 
 
 def assign(points, faces, W, H):
     """Найденные лица [(x, y, w, h, …)] -> уточнённые точки. Лиц меньше двух — точки остаются как были."""
-    if len(faces) < 2:
+    faces = sorted(faces, key=lambda f: -f[2] * f[3])[:2]
+    if len(faces) < 2 or faces[1][2] * faces[1][3] < 0.2 * faces[0][2] * faces[0][3]:   # второе «лицо» втрое меньше — не герой
         return points
-    c = [((f[0] + f[2] / 2) / W, (f[1] + f[3] / 2) / H) for f in sorted(faces, key=lambda f: -f[2] * f[3])[:2]]
+    c = [(float((f[0] + f[2] / 2) / W), float((f[1] + f[3] / 2) / H)) for f in faces]
     d = lambda a, b: math.hypot((a[0] - b[0]) * W, (a[1] - b[1]) * H)
     if d(points[0], c[0]) + d(points[1], c[1]) > d(points[0], c[1]) + d(points[1], c[0]):
         c.reverse()
@@ -354,7 +369,7 @@ if READY:
             out = []
             H, W = image.shape[1:3]
             try:
-                faces = character._detect(Image.fromarray((image[0].cpu().numpy() * 255).clip(0, 255).astype("uint8")).convert("RGB"))
+                faces = character.detect_all(Image.fromarray((image[0].cpu().numpy() * 255).clip(0, 255).astype("uint8")).convert("RGB"))
             except Exception as e:
                 print("[krea-studio] двое: лица не искались:", e)
                 faces = []

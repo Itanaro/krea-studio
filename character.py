@@ -89,6 +89,31 @@ def _detect(im):
     return sorted(found, key=lambda f: -f[2] * f[3])[:4]
 
 
+def detect_all(im):
+    """Как _detect, но если лиц меньше двух, ищет ещё и на повёрнутом кадре: лёжа и вниз головой YuNet лица не видит."""
+    from PIL import Image
+    W, H = im.size
+    res = list(_detect(im))
+    if len(res) >= 2:
+        return res
+    for turn in (Image.Transpose.ROTATE_90, Image.Transpose.ROTATE_270, Image.Transpose.ROTATE_180):   # против часовой
+        for x, y, w, h, p in _detect(im.transpose(turn)):
+            if turn == Image.Transpose.ROTATE_90:
+                x, y, w, h = W - y - h, x, h, w
+            elif turn == Image.Transpose.ROTATE_270:
+                x, y, w, h = y, H - x - w, h, w
+            else:
+                x, y = W - x - w, H - y - h
+            c, r = (x + w / 2, y + h / 2), max(w, h)
+            same = [f for f in res if abs(f[0] + f[2] / 2 - c[0]) < 0.6 * max(r, f[2]) and abs(f[1] + f[3] / 2 - c[1]) < 0.6 * max(r, f[3])]
+            if not same:
+                res.append((x, y, w, h, p))
+            elif p > max(f[4] for f in same):   # то же лицо, но увиденное увереннее
+                res = [f for f in res if f not in same] + [(x, y, w, h, p)]
+    best = max([f[4] for f in res], default=0)
+    return sorted([f for f in res if f[4] >= 0.7 * best], key=lambda f: -f[2] * f[3])[:4]
+
+
 def head_box(face, W, H, others=()):
     """Лицо -> квадрат «голова и плечи» внутри картинки. Если рядом чужие лица, ужимаемся и сдвигаемся, чтобы их не захватить."""
     x, y, w, h = face[:4]
@@ -124,7 +149,7 @@ def _open(path):
 def heads(path):
     """Середины лиц на рефе позы, в долях картинки: [[x, y], …], крупные первыми."""
     im = _open(path)
-    return [[(f[0] + f[2] / 2) / im.width, (f[1] + f[3] / 2) / im.height] for f in _detect(im)]
+    return [[float((f[0] + f[2] / 2) / im.width), float((f[1] + f[3] / 2) / im.height)] for f in detect_all(im)]
 
 
 def crops(path, input_dir):

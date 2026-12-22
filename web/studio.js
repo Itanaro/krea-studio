@@ -276,7 +276,7 @@ function renderRef() {
   if (has) $('refImg').src = S.ref.url;
   $('fmtRef').disabled = !has;
   if (!has && S.format === 'ref') { S.format = '3:4'; segSet('format', '3:4'); }
-  segSet('control', CHARACTER.active() ? 'depth' : S.control);
+  CHARACTER.draw();
   $('strength').value = S.strength; $('strengthOut').textContent = (+S.strength).toFixed(2);
   sizeHint();
 }
@@ -302,7 +302,7 @@ function curSize() {
     f = Object.keys(FMT).reduce((a, b) => Math.abs(FMT[b][0] / FMT[b][1] - r) < Math.abs(FMT[a][0] / FMT[a][1] - r) ? b : a);
   }
   let [w, h] = FMT[f] || FMT['3:4'];
-  PALETTE.aspect(w / h); HAZE.draw();
+  PALETTE.aspect(w / h); HAZE.draw(); CHARACTER.seats();
   if (S.quality === '1k') { w /= 2; h /= 2; }
   return [w, h, f];
 }
@@ -442,8 +442,9 @@ function makeGroup(m, fresh) {
   const chips = el('div', 'chips');
   for (const c of chipsFor(m)) chips.appendChild(el('span', 'chip', c));
   if (m.char) {
-    const ch = el('span', 'chip charChip'), i = el('img'); i.src = viewUrl({ filename: m.char.name.split('/').pop(), subfolder: m.char.name.split('/').slice(0, -1).join('/'), type: 'input' }); i.alt = ''; i.onerror = () => i.remove();
-    ch.append(i, 'персонаж ' + (+m.char.strength).toFixed(2)); ch.title = m.char.desc || ''; chips.appendChild(ch);
+    const ch = el('span', 'chip charChip'), who = [m.char, m.char.two].filter(Boolean);
+    for (const x of who) { const i = el('img'); i.src = viewUrl({ filename: x.name.split('/').pop(), subfolder: x.name.split('/').slice(0, -1).join('/'), type: 'input' }); i.alt = ''; i.onerror = () => i.remove(); ch.append(i); }
+    ch.append((who.length > 1 ? 'двое ' : 'персонаж ') + (+m.char.strength).toFixed(2)); ch.title = who.map(x => x.desc || '').join('\n\n'); chips.appendChild(ch);
   }
   if (m.cost) chips.appendChild(COSTUME.chip(m.cost));
   if (m.shot) chips.appendChild(el('span', 'chip', 'план: ' + (SHOTS[m.shot] || m.shot)));
