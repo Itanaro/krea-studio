@@ -322,3 +322,6 @@ input[type=range] { accent-color: var(--brand); padding: 0; background: transpar
 .charChip { display: inline-flex; align-items: center; gap: 5px; }
 .charChip img { width: 18px; height: 18px; border-radius: 5px; object-fit: cover; }
 #control button:disabled { opacity: .35; }
+.finChip { color: var(--brand-2); }
+#finDlg { z-index: 40; } #finDlg .line { align-items: center; } #finDlg .k { min-width: 84px; }
+#vBefore { touch-action: none; user-select: none; }

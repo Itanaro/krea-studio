@@ -7,7 +7,7 @@ const DEF = {
   loras: [{ name: 'albron-v1-krea2-krea-2-base-epoch-08.safetensors', weight: 0.9, on: true }],
   preset: 'nova-albron', ref: null, control: 'depth', strength: 1, format: '3:4', quality: '2k', count: 4,
   seed: '', steps: '', cfg: '', negative: '', mode: 'draw', prompt: '',
-  pal: PALETTE.def(), haze: HAZE.def(), light: '', shot: '', char: CHARACTER.def(),
+  pal: PALETTE.def(), haze: HAZE.def(), light: '', shot: '', char: CHARACTER.def(), fin: { size: '2k', str: 'mid' },
   cmp: { loras: ['albron-v1-krea2-krea-2-base-epoch-08.safetensors'], weights: '0, 0.3, 0.6, 0.9, 1.2', seeds: 1 },
 };
 const FMT = { '3:4': [1536, 2048], '4:3': [2048, 1536], '16:9': [2048, 1152], '9:16': [1152, 2048], '1:1': [2048, 2048], '2:3': [1376, 2048], '3:2': [2048, 1376] };
@@ -158,6 +158,7 @@ function perFrame(model, quality, ref, exact) {
   return m[speedKey(model, quality, !ref)] || 0;
 }
 function rememberSpeed(meta, sec) {
+  if (meta && meta.finish) return;
   if (meta && twoPass(meta.shot)) return;   // два прохода — не портим замеры обычного кадра
   if (!meta || !meta.model || !(sec > 2) || sec > 3600) return;
   let m = {}; try { m = JSON.parse(localStorage.getItem(SPEED_KEY) || '{}'); } catch (e) { /* */ }
@@ -446,6 +447,7 @@ function makeGroup(m, fresh) {
     for (const x of who) { const i = el('img'); i.src = viewUrl({ filename: x.name.split('/').pop(), subfolder: x.name.split('/').slice(0, -1).join('/'), type: 'input' }); i.alt = ''; i.onerror = () => i.remove(); ch.append(i); }
     ch.append((who.length > 1 ? 'двое ' : 'персонаж ') + (+m.char.strength).toFixed(2)); ch.title = who.map(x => x.desc || '').join('\n\n'); chips.appendChild(ch);
   }
+  if (m.finish) chips.appendChild(el('span', 'chip finChip', '✨ доведено до ' + m.finish.size.toUpperCase() + ' · ' + (FIN_STR[m.finish.strength] || '')));
   if (m.shot) chips.appendChild(el('span', 'chip', 'план: ' + (SHOTS[m.shot] || m.shot)));
   if (m.light) chips.appendChild(el('span', 'chip', 'свет: ' + LIGHTS.name(m.light)));
   if (m.palette) chips.appendChild(PALETTE.chip(m.palette));
@@ -462,7 +464,7 @@ function makeGroup(m, fresh) {
   again.onclick = () => submit(orderBody({ prompt: m.prompt || '', model: m.model || S.model, loras: m.loras || [], seed: null,
     ref: m.ref || '', control: m.control || 'depth', strength: m.strength != null ? m.strength : 1, palette: m.palette || null, haze: m.haze || null, light: m.light || null, shot: m.shot || null, char: m.char || null,
     format: m.format || S.format, quality: m.quality || S.quality, count: Math.max(1, g.querySelectorAll('.cell').length) , compare: undefined }));
-  if (!m.compare) btns.append(again);
+  if (!m.compare && !m.finish) btns.append(again);
   btns.append(reuse);
   const del = el('button', 'mini danger', '🗑');
   del.title = 'Убрать всю эту пачку в Корзину Windows';
@@ -504,6 +506,7 @@ function fillCell(c, im, meta) {
   const acts = el('div', 'acts');
   const mk = (t, title, fn) => { const b = el('button', null, t); b.title = title; b.onclick = e => { e.stopPropagation(); fn(); }; acts.appendChild(b); };
   mk('⧉', 'Копировать (потом Ctrl+V в Проявку)', () => copyCell(c));
+  if (canFinish(meta)) mk('✨', 'Довести до 2K–4K с деталями', () => askFinish(c));
   mk('◎', 'Взять рефом на позу', () => asRef(c));
   mk('📁', 'Показать в папке', () => api('/krea/api/open', { subfolder: im.subfolder, filename: im.filename }).catch(e => toast(e.message)));
   mk('🗑', 'В Корзину Windows', () => trashCells([c]));
@@ -540,6 +543,37 @@ function takeSettings(m) {
   S.preset = '';
   fillModels(); renderLoras(); fillPresets(); renderRef(); saveSoon();
   toast('Настройки взяты' + (m.seed ? ' (сид ' + m.seed + ' — впиши, если нужен тот же)' : ''));
+}
+
+/* --- довести: 2K–4K с дорисовкой деталей (finish.py) --- */
+const FIN_STR = { soft: 'бережно', mid: 'обычно', bold: 'смело' };
+const longSide = m => Math.max((m || {}).w || 0, (m || {}).h || 0);
+const canFinish = m => !!INFO.finish && longSide(m) > 0 && longSide(m) < 3900;
+let finCell = null;
+function finHint() {
+  const m = finCell._meta, k = (S.fin.size === '4k' ? 4096 : 2048) / longSide(m), small = longSide(m) < 1500;
+  const step = Math.max(0.3, ((perFrame(S.model, '2k', false) || 25) - 4) / 8);   // один шаг кадра 2K
+  const sec = Math.round((S.fin.size === '2k' || small ? 5 * step + 1 : 0) + (S.fin.size === '4k' ? 24 * step + 5 : 0));
+  $('finHint').textContent = `${m.w}×${m.h} → ${Math.round(m.w * k / 16) * 16}×${Math.round(m.h * k / 16) * 16} · примерно ${fmtSec(sec)}`;
+}
+function askFinish(c) {
+  finCell = c;
+  const big = longSide(c._meta) > 1950;   // уже 2K — остаётся только 4K
+  $('finSize').querySelector('[data-v="2k"]').disabled = big;
+  if (big) S.fin.size = '4k';
+  segSet('finSize', S.fin.size); segSet('finStr', S.fin.str); finHint();
+  $('finDlg').hidden = false; $('finYes').focus();
+}
+async function runFinish() {
+  const c = finCell; $('finDlg').hidden = true;
+  if (!c || !c._im) return;
+  try {
+    const r = await api('/krea/api/queue', { kind: 'finish', client_id: CID, subfolder: c._im.subfolder, filename: c._im.filename, size: S.fin.size, strength: S.fin.str });
+    const g = makeGroup(r.meta, true);
+    jobs.set(r.ids[0], { kind: 'draw', cell: waitCell(g, r.meta.w, r.meta.h, ''), meta: r.meta });
+    $('results').prepend(g); $('viewer').hidden = true;
+    toast('Довожу до ' + S.fin.size.toUpperCase() + ' — появится сверху'); pollQueue();
+  } catch (e) { toast('Не получилось: ' + e.message, 6000); }
 }
 
 /* --- в корзину --- */
@@ -827,9 +861,17 @@ function showV() {
   if (m.label) bits.push(m.label);
   if (m.seed) bits.push('сид ' + m.seed);
   bits.push(...chipsFor(m));
+  if (m.finish) bits.push('✨ доведено: ' + (FIN_STR[m.finish.strength] || ''));
+  $('vBefore').hidden = !m.finish; $('vFinish').hidden = !canFinish(m);
   $('vInfo').textContent = bits.join(' · ') + (m.prompt ? '\n' + m.prompt : '');
 }
 function vStep(d) { if (!vCells.length) return; vIdx = (vIdx + d + vCells.length) % vCells.length; showV(); }
+// «Черновик»: пока кнопка нажата, на том же месте и в том же размере — исходная картинка
+function vBefore(on) {
+  const c = vCells[vIdx], f = c && c._meta && c._meta.finish, i = $('vImg'); if (!f) return;
+  if (on) { i.style.width = i.clientWidth + 'px'; i.style.height = i.clientHeight + 'px'; i.onerror = () => { i.onerror = null; vBefore(false); toast('Черновика уже нет на диске'); }; i.src = viewUrl(f.from); }
+  else if (i.style.width) { i.onerror = null; i.style.width = i.style.height = ''; i.src = viewUrl(c._im); }
+}
 async function vCopy() { return copyCell(vCells[vIdx]); }
 async function asRef(c) {
   const b = await (await fetch(viewUrl(c._im))).blob();
@@ -852,6 +894,7 @@ async function init() {
     saved = await api('/krea/api/settings') || {};
     S = Object.assign(JSON.parse(JSON.stringify(DEF)), saved || {});
     S.cmp = Object.assign({}, DEF.cmp, S.cmp || {});
+    S.fin = Object.assign({}, DEF.fin, S.fin || {});
     S.pal = Object.assign(PALETTE.def(), S.pal || {}); S.haze = HAZE.from(S.haze);
   } catch (e) { $('offline').hidden = false; setTimeout(init, 3000); return; }
   if (!INFO.models.includes(S.model) && INFO.models.length) S.model = INFO.models.find(isTurbo) || INFO.models[0];
@@ -1060,6 +1103,14 @@ async function vDelete() {
   vIdx = Math.min(vIdx, vCells.length - 1); showV();
 }
 $('vDel').onclick = vDelete;
+$('vFinish').onclick = () => askFinish(vCells[vIdx]);
+$('vBefore').onpointerdown = e => { $('vBefore').setPointerCapture(e.pointerId); vBefore(true); };
+$('vBefore').onpointerup = $('vBefore').onpointercancel = () => vBefore(false);
+segOn('finSize', v => { S.fin.size = v; finHint(); });
+segOn('finStr', v => { S.fin.str = v; });
+$('finNo').onclick = () => { $('finDlg').hidden = true; };
+$('finYes').onclick = runFinish;
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('finDlg').hidden) { e.stopImmediatePropagation(); $('finDlg').hidden = true; } }, true);
 $('vMore').onclick = () => {
   const m = vCells[vIdx]._meta || {};
   const b = orderBody({ prompt: m.prompt || $('prompt').value, model: m.model || S.model, loras: m.loras || S.loras.filter(l => l.on),
