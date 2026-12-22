@@ -441,7 +441,8 @@ def _cost_info():
     if COST is None or CAST is None:
         return {"supported": False, "ready": False}
     p = folder_paths.get_full_path("loras", COST.LORA)
-    return {"supported": True, "ready": bool(p and os.path.getsize(p) == COST.LORA_SIZE), "size_mb": round(COST.LORA_SIZE / 1e6), "dl": COST.status()}
+    ready = bool(p and os.path.getsize(p) == COST.LORA_SIZE)
+    return {"supported": ready or COST.OPEN, "ready": ready, "size_mb": round(COST.LORA_SIZE / 1e6), "dl": COST.status()}
 
 
 @routes.get("/krea/api/cost/status")
@@ -453,7 +454,7 @@ async def _cost_status(request):
 async def _cost_download(request):
     if COST is None:
         return web.json_response({"error": "нет costume.py — обнови студию"}, status=500)
-    if not _cost_info()["ready"]:
+    if COST.OPEN and not _cost_info()["ready"]:
         COST.download(folder_paths.get_folder_paths("loras")[0])
     return web.json_response(_cost_info())
 

@@ -17,7 +17,7 @@ const COSTUME = (() => {
   }
   function draw() {
     const inf = info(), c = cur();
-    E('costCard').hidden = !inf.supported;
+    E('costCard').hidden = E('vAsCost').hidden = !inf.supported;
     E('costCard').classList.toggle('dim', !isTurbo(S.model));
     E('costOn').hidden = E('costClear').hidden = !c;
     E('costOn').classList.toggle('on', C.on);
