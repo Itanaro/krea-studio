@@ -24,20 +24,31 @@ FACE_ASK = ("This is a drawn character. Write the character's appearance in one 
             "hair ornaments. Skip clothing, neck jewelry, pose, emotion, light and background.")
 
 
-def clean(o, input_dir):
-    """{name, strength, desc} из заказа окна -> проверенный словарь или None."""
-    if not isinstance(o, dict) or not o.get("name"):
-        return None
+def _pic(o, input_dir):
+    """{name, desc} — картинка на месте, описание причёсано."""
     name = str(o["name"]).replace("\\", "/")
     root = os.path.abspath(input_dir)
     p = os.path.abspath(os.path.join(root, name))
     if not p.startswith(root + os.sep) or not os.path.isfile(p):
         raise ValueError("Картинка персонажа не нашлась, положи её в слот ещё раз")
+    return {"name": name, "desc": " ".join(str(o.get("desc") or "").split())[:900]}
+
+
+def clean(o, input_dir):
+    """{name, strength, desc, two: {name, desc}, points} из заказа окна -> проверенный словарь или None."""
+    if not isinstance(o, dict) or not o.get("name"):
+        return None
+    res = _pic(o, input_dir)
     try:
         st = min(1.5, max(0.1, float(o.get("strength") or 1.0)))
     except (TypeError, ValueError):
         st = 1.0
-    return {"name": name, "strength": st, "desc": " ".join(str(o.get("desc") or "").split())[:900]}
+    res["strength"] = st
+    if isinstance(o.get("two"), dict) and o["two"].get("name"):
+        from .cast import clean_points
+        res["two"] = _pic(o["two"], input_dir)
+        res["points"] = clean_points(o.get("points"))
+    return res
 
 
 def compose(prompt, char):
@@ -78,6 +89,31 @@ def _detect(im):
     return sorted(found, key=lambda f: -f[2] * f[3])[:4]
 
 
+def detect_all(im):
+    """Как _detect, но если лиц меньше двух, ищет ещё и на повёрнутом кадре: лёжа и вниз головой YuNet лица не видит."""
+    from PIL import Image
+    W, H = im.size
+    res = list(_detect(im))
+    if len(res) >= 2:
+        return res
+    for turn in (Image.Transpose.ROTATE_90, Image.Transpose.ROTATE_270, Image.Transpose.ROTATE_180):   # против часовой
+        for x, y, w, h, p in _detect(im.transpose(turn)):
+            if turn == Image.Transpose.ROTATE_90:
+                x, y, w, h = W - y - h, x, h, w
+            elif turn == Image.Transpose.ROTATE_270:
+                x, y, w, h = y, H - x - w, h, w
+            else:
+                x, y = W - x - w, H - y - h
+            c, r = (x + w / 2, y + h / 2), max(w, h)
+            same = [f for f in res if abs(f[0] + f[2] / 2 - c[0]) < 0.6 * max(r, f[2]) and abs(f[1] + f[3] / 2 - c[1]) < 0.6 * max(r, f[3])]
+            if not same:
+                res.append((x, y, w, h, p))
+            elif p > max(f[4] for f in same):   # то же лицо, но увиденное увереннее
+                res = [f for f in res if f not in same] + [(x, y, w, h, p)]
+    best = max([f[4] for f in res], default=0)
+    return sorted([f for f in res if f[4] >= 0.7 * best], key=lambda f: -f[2] * f[3])[:4]
+
+
 def head_box(face, W, H, others=()):
     """Лицо -> квадрат «голова и плечи» внутри картинки. Если рядом чужие лица, ужимаемся и сдвигаемся, чтобы их не захватить."""
     x, y, w, h = face[:4]
@@ -99,8 +135,7 @@ def head_box(face, W, H, others=()):
     return tuple(int(round(v)) for v in best)
 
 
-def crops(path, input_dir):
-    """Картинка -> [{name, kind}] : вырезанные головы и вся картинка последней."""
+def _open(path):
     from PIL import Image, ImageOps
     with Image.open(path) as src:
         im = ImageOps.exif_transpose(src)
@@ -108,7 +143,18 @@ def crops(path, input_dir):
             im = im.convert("RGBA")
             bg = Image.new("RGBA", im.size, (90, 90, 90, 255))
             im = Image.alpha_composite(bg, im)
-        im = im.convert("RGB")
+        return im.convert("RGB")
+
+
+def heads(path):
+    """Середины лиц на рефе позы, в долях картинки: [[x, y], …], крупные первыми."""
+    im = _open(path)
+    return [[float((f[0] + f[2] / 2) / im.width), float((f[1] + f[3] / 2) / im.height)] for f in detect_all(im)]
+
+
+def crops(path, input_dir):
+    """Картинка -> [{name, kind}] : вырезанные головы и вся картинка последней."""
+    im = _open(path)
     out = os.path.join(input_dir, SUB)
     os.makedirs(out, exist_ok=True)
     fs = _detect(im)

@@ -50,6 +50,22 @@ try:
 except Exception:
     SKETCH = None
 
+try:
+    from . import cast as CAST
+    if not CAST.READY:
+        CAST = None
+except Exception:
+    CAST = None
+try:
+    from . import finish as FIN
+except Exception:
+    FIN = None
+
+try:
+    from . import costume as COST
+except Exception:
+    COST = None
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 WEB = os.path.join(HERE, "web")
 # D:\ComfyUI  (base_path = D:\ComfyUI\ComfyUI_windows_portable\ComfyUI)
@@ -69,7 +85,7 @@ TE = "qwen3vl_4b_fp8_scaled.safetensors"
 VAE = "qwen_image_vae.safetensors"
 POSE_LORA = "krea2_turbo_openpose_controlnet.safetensors"
 DEPTH_LORA = "krea2_depth_control_lora.safetensors"
-CONTROL_LORAS = {POSE_LORA, DEPTH_LORA} | ({CHAR.REID} if CHAR else set()) | ({SKETCH.LORA} if SKETCH else set())
+CONTROL_LORAS = {POSE_LORA, DEPTH_LORA} | ({CHAR.REID} if CHAR else set()) | ({COST.LORA} if COST else set()) | ({SKETCH.LORA} if SKETCH else set())
 NEG = ("oversaturated, HDR, overly sharp, plastic skin, glossy skin, airbrushed, 3d render, CGI, cartoon, anime, "
        "deformed hands, extra fingers, fused fingers, extra limbs, duplicated person, extra faces, "
        "game UI, dialogue box, text box, buttons, interface, frame, text, logo, watermark, lowres, blurry face, cross-eyed")
@@ -164,14 +180,17 @@ def draw_graph(o, seed, prefix):
     if zoom and fw * fh > 1.6e6:   # крупный в 2K: первый проход — в половинном размере, второй — в полном
         o = dict(o, w=fw // 2, h=fh // 2)
     char = o.get("char") if CHAR else None
-    if char and ref:   # картинку героя и скелет одним проходом не подать: с персонажем позу держит глубина
+    cost = o.get("cost") if COST and CAST else None
+    if (char or cost) and ref:   # картинку героя и скелет одним проходом не подать: с персонажем позу держит глубина
         control = "depth"
+    duo = bool(char and char.get("two") and CAST)
     lines = bool(sk and sk["kind"] == "lines" and sk.get("lora", 1) and is_turbo(model))   # рисунок линиями ведёт лора (sketch.py)
     big = bool(sk) and fw * fh > 1.1e6   # сначала 1K, потом дорисовка в 2K (реф линий больше 1 Мп узел ужимает, и он съезжает)
     if big:
         o = dict(o, w=fw // 2, h=fh // 2)
     use_pose = bool(ref) and control in ("pose", "both")
     use_depth = bool(ref) and control in ("depth", "both")
+    apart = lines and bool(char or cost or use_pose)
     g = {
         "1": {"class_type": "UNETLoader", "inputs": {"unet_name": model, "weight_dtype": "default"}},
         "2": {"class_type": "CLIPLoader", "inputs": {"clip_name": TE, "type": "krea2", "device": "default"}},
@@ -186,15 +205,22 @@ def draw_graph(o, seed, prefix):
         g["30"] = {"class_type": "Krea2OstrisEditModelPatch", "inputs": {"model": m, "kv_cache": True}}
         g["31"] = {"class_type": "LoraLoaderModelOnly", "inputs": {"model": ["30", 0], "lora_name": POSE_LORA, "strength_model": pose_w}}
         m = ["31", 0]
+    if cost:   # одежда: своя лора + картинка костюма (см. costume.py)
+        g["38"] = {"class_type": "LoraLoaderModelOnly", "inputs": {"model": m, "lora_name": COST.LORA, "strength_model": cost["strength"]}}
+        m = ["38", 0]
+        if not char:
+            g["32"] = {"class_type": "KreaStudioCastModel", "inputs": {"model": m, "joint": COST.JOINT}}
+            m = ["32", 0]
     if char:   # сходство: своя лора + картинка героя в промпте и в модели (см. character.py)
-        g["32"] = {"class_type": "Krea2OstrisEditModelPatch", "inputs": {"model": m, "kv_cache": True}}
+        g["32"] = ({"class_type": "KreaStudioCastModel", "inputs": {"model": m, "joint": bool(cost) and COST.JOINT}} if CAST else   # узел ostris глушит «Глубину», см. cast.py
+                   {"class_type": "Krea2OstrisEditModelPatch", "inputs": {"model": m, "kv_cache": True}})
         g["33"] = {"class_type": "LoraLoaderModelOnly", "inputs": {"model": ["32", 0], "lora_name": CHAR.REID, "strength_model": char["strength"]}}
         m = ["33", 0]
     for i, l in enumerate(x for x in (o.get("loras") or []) if x.get("on", True) and x.get("name")):
         nid = str(400 + i)
         g[nid] = {"class_type": "LoraLoaderModelOnly", "inputs": {"model": m, "lora_name": l["name"], "strength_model": float(l.get("weight", 1.0))}}
         m = [nid, 0]
-        if lines and (char or use_pose):   # место рефа одно: первые шаги его занимают линии, потом — герой или скелет
+        if apart:   # место рефа одно: первые шаги его занимают линии, потом — герой, костюм или скелет
             g[str(450 + i)] = {"class_type": "LoraLoaderModelOnly", "inputs": dict(g[nid]["inputs"], model=m_lines)}
             m_lines = [str(450 + i), 0]
     m_plain = m
@@ -212,7 +238,13 @@ def draw_graph(o, seed, prefix):
     if not is_turbo(model):   # RAW (52 шага) карту не «переваривает»: остаётся цветной туман. Там — только фраза
         pal = dict(pal, map=False, strength=max(0.3, pal["strength"])) if pal else None
         haze = dict(haze, map=False) if haze else None
-    text = CHAR.compose(o["prompt"], char) if char else o["prompt"]
+    own = []
+    if duo:
+        text, own = CAST.texts(o["prompt"], [COST.wear(char["desc"], cost) if cost else char["desc"], char["two"]["desc"]], char["points"])
+    else:
+        text = CHAR.compose(o["prompt"], char) if char else o["prompt"]
+        if cost:
+            text = COST.compose(text, cost)
     tail = PAL.compose("", pal, haze, o.get("light")) if PAL else ""
     text = SHOT.frame(text, shot, tail) if shot else text + tail
     if use_pose:
@@ -226,13 +258,32 @@ def draw_graph(o, seed, prefix):
         g["25"] = {"class_type": "FluxKontextMultiReferenceLatentMethod", "inputs": {"conditioning": ["5", 0], "reference_latents_method": "index_timestep_zero"}}
         g["26"] = {"class_type": "FluxKontextMultiReferenceLatentMethod", "inputs": {"conditioning": ["6", 0], "reference_latents_method": "index_timestep_zero"}}
         pos, ng = ["25", 0], ["26", 0]
+    elif cost and not char:
+        g["39"] = {"class_type": "LoadImage", "inputs": {"image": cost["name"]}}
+        g["40"] = {"class_type": "ImageScaleToTotalPixels", "inputs": {"image": ["39", 0], "upscale_method": "area", "megapixels": COST.REF_MP, "resolution_steps": 16}}
+        for n, t in (("25", text), ("26", neg)):
+            g[n] = {"class_type": "KreaStudioCastText", "inputs": {"clip": ["2", 0], "vae": ["3", 0], "image1": ["40", 0], "text": t}}
+        pos, ng = ["25", 0], ["26", 0]
     elif char:
         g["34"] = {"class_type": "LoadImage", "inputs": {"image": char["name"]}}
         g["35"] = {"class_type": "ImageScaleToTotalPixels", "inputs": {"image": ["34", 0], "upscale_method": "area", "megapixels": CHAR.REF_MP, "resolution_steps": 16}}
-        for a, b, t in (("5", "25", text), ("6", "26", neg)):
+        if CAST:
+            who = {"clip": ["2", 0], "vae": ["3", 0], "image1": ["35", 0]}
+            if duo:
+                g["36"] = {"class_type": "LoadImage", "inputs": {"image": char["two"]["name"]}}
+                g["37"] = {"class_type": "ImageScaleToTotalPixels", "inputs": {"image": ["36", 0], "upscale_method": "area", "megapixels": CHAR.REF_MP, "resolution_steps": 16}}
+                who.update(image2=["37", 0], own1=own[0], own2=own[1], points=json.dumps(char["points"]), apart=CAST.APART)
+            if cost:   # вторая картинка первого героя
+                g["39"] = {"class_type": "LoadImage", "inputs": {"image": cost["name"]}}
+                g["40"] = {"class_type": "ImageScaleToTotalPixels", "inputs": {"image": ["39", 0], "upscale_method": "area", "megapixels": COST.REF_MP, "resolution_steps": 16}}
+                who["wear1"] = ["40", 0]
+            g["25"] = {"class_type": "KreaStudioCastText", "inputs": dict(who, text=text)}
+            if float(o["cfg"]) != 1:   # при CFG 1 негатив не считается вовсе
+                g["26"] = {"class_type": "KreaStudioCastText", "inputs": dict(who, text=neg, **({"own1": neg, "own2": neg} if duo else {}))}
+        for a, b, t in () if CAST else (("5", "25", text), ("6", "26", neg)):
             g[a] = {"class_type": "TextEncodeKrea2OstrisEdit", "inputs": {"clip": ["2", 0], "prompt": t, "vae": ["3", 0], "image1": ["35", 0]}}
             g[b] = {"class_type": "FluxKontextMultiReferenceLatentMethod", "inputs": {"conditioning": [a, 0], "reference_latents_method": "index_timestep_zero"}}
-        pos, ng = ["25", 0], ["26", 0]
+        pos, ng = ["25", 0], ["26" if "26" in g else "25", 0]
     else:
         g["5"] = {"class_type": "CLIPTextEncode", "inputs": {"clip": ["2", 0], "text": text}}
         g["6"] = {"class_type": "CLIPTextEncode", "inputs": {"clip": ["2", 0], "text": neg}}
@@ -259,13 +310,18 @@ def draw_graph(o, seed, prefix):
     if lines:
         # первые шаги ведёт лора линий, дальше та же модель без неё
         g["80"] = {"class_type": "LoadImage", "inputs": {"image": SKETCH.save(folder_paths.get_input_directory(), sk, o["w"], o["h"], "ref")}}
-        g["81"] = {"class_type": "Krea2OstrisEditModelPatch", "inputs": {"model": m_lines if char or use_pose else m, "kv_cache": True}}
+        g["81"] = {"class_type": "Krea2OstrisEditModelPatch", "inputs": {"model": m_lines if apart else m_plain, "kv_cache": True}}
         g["82"] = {"class_type": "LoraLoaderModelOnly", "inputs": {"model": ["81", 0], "lora_name": SKETCH.LORA, "strength_model": float(sk.get("lora", 1))}}
-        for a, b, t in (("83", "85", text), ("84", "86", neg)):
+        said = text
+        if duo:   # пока ведут линии, раздельных описаний нет: называем обоих сразу
+            said = f"{text} {char['desc']}. {char['two']['desc']}."
+        elif cost:   # волшебная фраза костюма без его лоры ни к чему
+            said = COST.compose(CHAR.compose(o["prompt"], char) if char else o["prompt"], cost, lora=False) + tail
+        for a, b, t in (("83", "85", said), ("84", "86", neg)):
             g[a] = {"class_type": "TextEncodeKrea2OstrisEdit", "inputs": {"clip": ["2", 0], "prompt": t, "vae": ["3", 0], "image1": ["80", 0]}}
             g[b] = {"class_type": "FluxKontextMultiReferenceLatentMethod", "inputs": {"conditioning": [a, 0], "reference_latents_method": "index_timestep_zero"}}
         n = int(o["steps"])
-        k = min(SKETCH.lead(sk, n), max(1, n // 2) if char or use_pose else n)
+        k = min(SKETCH.lead(sk, n), max(1, n // 2) if apart else n)
         g["8"]["inputs"].update(model=["82", 0], positive=["85", 0], negative=["86", 0])
         if k < n:
             g["87"] = {"class_type": "SplitSigmas", "inputs": {"sigmas": ["62", 0], "step": k}}
@@ -285,6 +341,9 @@ def draw_graph(o, seed, prefix):
         g["70"] = {"class_type": "KreaStudioShotCrop", "inputs": {"image": ["9", 0], "shot": shot}}
         g["71"] = {"class_type": "ImageScale", "inputs": {"image": ["70", 0], "upscale_method": "lanczos", "width": fw, "height": fh, "crop": "disabled"}}
         g["72"] = {"class_type": "VAEEncode", "inputs": {"pixels": ["71", 0], "vae": ["3", 0]}}
+        if duo:   # кадр сдвинулся: чья где половина — по лицам на вырезке
+            g["78"] = {"class_type": "KreaStudioCastSeat", "inputs": {"cond": pos, "image": ["71", 0]}}
+            pos = ["78", 0]
         g["73"] = {"class_type": "ManualSigmas", "inputs": {"sigmas": PAL.sigmas(SHOT.ZOOM_SIGMA, max(4, round(int(o["steps"]) * 0.75)))}}
         g["74"] = {"class_type": "KSamplerSelect", "inputs": {"sampler_name": "euler"}}
         g["75"] = {"class_type": "SamplerCustom", "inputs": {
@@ -293,6 +352,32 @@ def draw_graph(o, seed, prefix):
         g["76"] = {"class_type": "VAEDecode", "inputs": {"samples": ["75", 0], "vae": ["3", 0]}}
         g["77"] = {"class_type": "KreaStudioShotPick", "inputs": {"image": ["9", 0], "crop": ["70", 0], "always": o["w"] != fw, "refined": ["76", 0]}}
     g["10"] = {"class_type": "SaveImage", "inputs": {"images": ["94" if big else "77" if zoom else "9", 0], "filename_prefix": prefix}}
+    return g
+
+
+def finish_graph(o, image, passes, sigma, seed, prefix):
+    """«Довести» (finish.py). o — настройки черновика из его PNG: model, loras, prompt, cfg, свет, палитра, персонаж."""
+    g = {
+        "1": {"class_type": "UNETLoader", "inputs": {"unet_name": o["model"], "weight_dtype": "default"}},
+        "2": {"class_type": "CLIPLoader", "inputs": {"clip_name": TE, "type": "krea2", "device": "default"}},
+        "3": {"class_type": "VAELoader", "inputs": {"vae_name": VAE}},
+        "4": {"class_type": "LoadImage", "inputs": {"image": image}},
+    }
+    m = ["1", 0]
+    for i, l in enumerate(o["loras"]):
+        g[str(400 + i)] = {"class_type": "LoraLoaderModelOnly", "inputs": {"model": m, "lora_name": l["name"], "strength_model": float(l.get("weight", 1.0))}}
+        m = [str(400 + i), 0]
+    # слова плана («в рост», «крупный») не берём: 4K рисуется кусками, и в каждом куске появился бы свой человечек
+    char = o.get("char")
+    # двое героев: внешность уже на картинке, а одно описание на весь кадр сделало бы лица одинаковыми
+    text = CHAR.compose(o["prompt"], char) if CHAR and char and not char.get("two") else o["prompt"]
+    if COST and o.get("cost") and not (char and char.get("two")):
+        text = COST.compose(text, o["cost"], lora=False)
+    text = PAL.compose(text, o.get("palette"), o.get("haze"), o.get("light")) + FIN.SUFFIX
+    g["5"] = {"class_type": "CLIPTextEncode", "inputs": {"clip": ["2", 0], "text": text}}
+    g["6"] = {"class_type": "CLIPTextEncode", "inputs": {"clip": ["2", 0], "text": NEG}}
+    out = FIN.add_passes(g, m, ["5", 0], ["6", 0], ["3", 0], ["4", 0], passes, sigma, seed, o["cfg"], PAL.sigmas, o["steps"])
+    g["10"] = {"class_type": "SaveImage", "inputs": {"images": out, "filename_prefix": prefix}}
     return g
 
 
@@ -315,7 +400,7 @@ RAW_TEMPLATE = ("<|im_start|>user\n<|vision_start|><|image_pad|><|vision_end|>{a
                 "<|im_start|>assistant\n<think>\n\n</think>\n\n{prefix}")
 
 
-def describe_graph(image_name, ask=None, sample=False, attempt=0, face=False):
+def describe_graph(image_name, ask=None, sample=False, attempt=0, face=False, costume=False):
     """Описать картинку текстовым кодировщиком самой Креи (Qwen3-VL 4B) — он и так в памяти.
     attempt 0 — обычная просьба; 1..len(RETRIES) — запасные (см. RETRIES). Возвращает (граф, начало ответа)."""
     mp, prefix = 0.6, ""
@@ -327,6 +412,9 @@ def describe_graph(image_name, ask=None, sample=False, attempt=0, face=False):
     if face:   # внешность героя: та же просьба на всех попытках, начало ответа вписано сразу
         prefix = "A"
         ask = RAW_TEMPLATE.format(ask=CHAR.FACE_ASK, prefix=prefix)
+    if costume:
+        prefix = "A"
+        ask = RAW_TEMPLATE.format(ask=COST.COST_ASK, prefix=prefix)
     g = {
         "1": {"class_type": "CLIPLoader", "inputs": {"clip_name": TE, "type": "krea2", "device": "default"}},
         "2": {"class_type": "LoadImage", "inputs": {"image": image_name}},
@@ -416,7 +504,8 @@ async def _info(request):
     return web.json_response({
         "models": models, "loras": _loras(), "formats": list(FORMATS),
         "home": HOME, "has_describe": "TextGenerate" in _node_names(), "version": _version(),
-        "vram_mb": _vram_mb(), "fp8": await _fp8_info(models), "char": _char_info(), "sketch": _sketch_info(),
+        "vram_mb": _vram_mb(), "fp8": await _fp8_info(models), "char": _char_info(), "cost": _cost_info(),
+        "sketch": _sketch_info(), "finish": bool(FIN and PAL),
     })
 
 
@@ -426,7 +515,44 @@ def _char_info():
         return {"supported": False, "ready": False}
     ok = CHAR.NODES <= _node_names()
     p = folder_paths.get_full_path("loras", CHAR.REID)
-    return {"supported": ok, "ready": bool(ok and p and os.path.getsize(p) == CHAR.REID_SIZE), "size_mb": round(CHAR.REID_SIZE / 1e6), "dl": CHAR.status()}
+    return {"supported": ok, "ready": bool(ok and p and os.path.getsize(p) == CHAR.REID_SIZE), "duo": CAST is not None, "size_mb": round(CHAR.REID_SIZE / 1e6), "dl": CHAR.status()}
+
+
+def _cost_info():
+    """Слот «Костюм»: supported — узлы на месте, ready — и лора скачана."""
+    if COST is None or CAST is None:
+        return {"supported": False, "ready": False}
+    p = folder_paths.get_full_path("loras", COST.LORA)
+    ready = bool(p and os.path.getsize(p) == COST.LORA_SIZE)
+    return {"supported": ready or COST.OPEN, "ready": ready, "size_mb": round(COST.LORA_SIZE / 1e6), "dl": COST.status()}
+
+
+@routes.get("/krea/api/cost/status")
+async def _cost_status(request):
+    return web.json_response(_cost_info())
+
+
+@routes.post("/krea/api/cost/download")
+async def _cost_download(request):
+    if COST is None:
+        return web.json_response({"error": "нет costume.py — обнови студию"}, status=500)
+    if COST.OPEN and not _cost_info()["ready"]:
+        COST.download(folder_paths.get_folder_paths("loras")[0])
+    return web.json_response(_cost_info())
+
+
+@routes.post("/krea/api/cost/prepare")
+async def _cost_prepare(request):
+    """{image: имя во входной папке} -> костюм без головы (если нашлось лицо) и вся картинка."""
+    o = await request.json()
+    root = os.path.abspath(folder_paths.get_input_directory())
+    p = os.path.abspath(os.path.join(root, str(o.get("image") or "")))
+    if COST is None or CHAR is None or not p.startswith(root + os.sep) or not os.path.isfile(p):
+        return web.json_response({"error": "картинка не нашлась"}, status=400)
+    try:
+        return web.json_response({"crops": await asyncio.get_running_loop().run_in_executor(None, COST.crops, p, root, CHAR._detect)})
+    except Exception as e:
+        return web.json_response({"error": f"не смогла открыть картинку: {e}"}, status=500)
 
 
 def _sketch_info():
@@ -485,6 +611,8 @@ async def _char_faces(request):
     if CHAR is None or not p.startswith(root + os.sep) or not os.path.isfile(p):
         return web.json_response({"error": "картинка не нашлась"}, status=400)
     try:
+        if o.get("heads"):   # только где лица: точки «кто где» по рефу позы
+            return web.json_response({"heads": await asyncio.get_running_loop().run_in_executor(None, CHAR.heads, p)})
         return web.json_response({"crops": await asyncio.get_running_loop().run_in_executor(None, CHAR.crops, p, root)})
     except Exception as e:
         return web.json_response({"error": f"не смогла открыть картинку: {e}"}, status=500)
@@ -775,9 +903,10 @@ async def _trash(request):
 
 @routes.post("/krea/api/queue")
 async def _queue(request):
-    """{kind: draw|describe, client_id, ...}
+    """{kind: draw|describe|finish, client_id, ...}
+    finish: subfolder, filename, size, strength — «Довести» (см. _queue_finish).
     draw: model, loras, prompt, format, quality(1k|2k), count, seed(None=случайный), steps, cfg,
-          ref, control, strength, palette, haze и light {см. palette.py}, shot {см. shot.py}, char {name, strength, desc} (см. character.py), sketch {name, kind, free} (см. sketch.py), compare {lora, weights[]} — сравнение лоры по весам (один сид).
+          ref, control, strength, palette, haze и light {см. palette.py}, shot {см. shot.py}, char {name, strength, desc, two {name, desc}, points} (см. character.py, cast.py), cost {name, strength, desc} (см. costume.py), sketch {name, kind, free} (см. sketch.py), compare {lora, weights[]} — сравнение лоры по весам (один сид).
     describe: image."""
     o = await request.json()
     cid = o.get("client_id") or "krea-studio"
@@ -790,9 +919,12 @@ async def _queue(request):
         except (TypeError, ValueError):
             attempt = 0
         face = bool(o.get("face")) and CHAR is not None
-        g, prefix = describe_graph(img, o.get("ask"), bool(o.get("sample")), attempt, face)
+        g, prefix = describe_graph(img, o.get("ask"), bool(o.get("sample")), attempt, face, bool(o.get("costume")) and COST is not None)
         pid = await _post_prompt(g, {"client_id": cid, "tag": {"kind": "describe"}})
         return web.json_response({"ids": [pid], "prefix": prefix, "attempts": len(RETRIES)})
+
+    if o.get("kind") == "finish":
+        return await _queue_finish(o, cid)
 
     prompt = (o.get("prompt") or "").strip()
     if not prompt:
@@ -813,6 +945,16 @@ async def _queue(request):
                 raise ValueError("Для «Персонажа» не хватает лоры сходства: скачай её кнопкой в слоте или выключи слот")
         except ValueError as e:
             raise web.HTTPBadRequest(text=json.dumps({"error": str(e)}, ensure_ascii=False), content_type="application/json")
+    cost = None
+    if COST and o.get("cost"):
+        try:
+            cost = COST.clean(o["cost"], folder_paths.get_input_directory())
+            if cost and not is_turbo(model):
+                raise ValueError("«Костюм» работает только с Turbo-моделью (VisualNOVA)")
+            if cost and not _cost_info()["ready"]:
+                raise ValueError("Для «Костюма» не хватает лоры переодевания: скачай её кнопкой в слоте или выключи слот")
+        except ValueError as e:
+            raise web.HTTPBadRequest(text=json.dumps({"error": str(e)}, ensure_ascii=False), content_type="application/json")
     sketch = None
     if SKETCH and PAL and o.get("sketch"):
         try:
@@ -824,7 +966,7 @@ async def _queue(request):
     like = sketch["name"] if sketch else ref
     w, h, fmt = size_for(o.get("format") or "3:4", o.get("quality") or "2k", _ref_size(like) if like else None)
     d_steps, d_cfg = model_defaults(model, bool(ref))
-    base = dict(o, prompt=prompt, w=w, h=h, format=fmt, char=char, sketch=sketch,
+    base = dict(o, prompt=prompt, w=w, h=h, format=fmt, char=char, cost=cost, sketch=sketch,
                 palette=PAL.clean(o.get("palette")) if PAL else None, light=o.get("light") if PAL and o.get("light") in PAL.LIGHTS else None,
                 shot=o.get("shot") if SHOT and o.get("shot") in SHOT.SHOTS and not ref and not sketch else None,
                 haze=PAL.clean_haze(o.get("haze")) if PAL else None,
@@ -868,7 +1010,7 @@ async def _queue(request):
     for i, (st, sd, label) in enumerate(jobs):
         seeds.append(sd)
         meta = {k: st.get(k) for k in ("prompt", "model", "loras", "format", "quality", "w", "h", "steps", "cfg",
-                                        "ref", "control", "strength", "preset", "palette", "haze", "light", "shot", "char", "sketch")}
+                                        "ref", "control", "strength", "preset", "palette", "haze", "light", "shot", "char", "cost", "sketch")}
         if st.get("sketch"):   # без служебных пометок: «Ещё раз» решит заново, есть ли лора линий
             meta["sketch"] = {k: st["sketch"][k] for k in ("name", "kind", "free")}
         meta.update(seed=sd, group=group, index=i, label=label, compare=bool(label), cols=cols or None)
@@ -877,6 +1019,52 @@ async def _queue(request):
         ids.append(await _post_prompt(draw_graph(st, sd, prefix), {"client_id": cid, "meta": meta, "tag": tag}))
     return web.json_response({"ids": ids, "seeds": seeds, "labels": [j[2] for j in jobs], "cols": cols,
                               "group": group, "w": w, "h": h, "format": fmt})
+
+
+def _bad(msg):
+    return web.HTTPBadRequest(text=json.dumps({"error": msg}, ensure_ascii=False), content_type="application/json")
+
+
+async def _queue_finish(o, cid):
+    """{kind: finish, subfolder, filename, size: 2k|4k, strength: soft|mid|bold} — всё остальное из самого PNG."""
+    if not (FIN and PAL):
+        raise _bad("нет finish.py — обнови студию")
+    src = _out_path(o.get("subfolder"), o.get("filename") or "")
+    root = os.path.abspath(folder_paths.get_output_directory())
+    if not src.startswith(os.path.join(root, OUT_SUB) + os.sep) or not os.path.isfile(src):
+        raise _bad("Черновик не нашёлся на диске")
+    from PIL import Image
+    with Image.open(src) as im:
+        w, h = im.size
+    size = o.get("size") if o.get("size") in FIN.LONG else "2k"
+    strength = o.get("strength") if o.get("strength") in FIN.STRENGTH else "mid"
+    passes = FIN.plan(w, h, size)
+    if not passes:
+        raise _bad(f"Картинка уже {w}×{h}, увеличивать до {size.upper()} нечего")
+    meta = _png_meta(src)
+    models, have = _models(), set(_loras())
+    model = meta.get("model") or ""
+    if model not in models or not is_turbo(model):   # RAW доводит Turbo: на 4K медленная ушла бы на полчаса
+        turbo = [m for m in models if is_turbo(m)]
+        model = next((m for m in turbo if m == _fp8_twin(model)), turbo[0] if turbo else "")
+    if not model:
+        raise _bad("Для «Довести» нужна Turbo-модель (VisualNOVA)")
+    loras = [l for l in meta.get("loras") or [] if l.get("name") in have and l.get("on", True)]
+    st = dict(meta, model=model, loras=loras, prompt=(meta.get("prompt") or "").strip() or "A finished detailed illustration.",
+              cfg=1.0, steps=FIN.STEPS)
+    seed, group = random.randint(1, 2**31 - 1), uuid.uuid4().hex[:8]
+    now = datetime.datetime.now()
+    fw, fh = passes[-1][:2]
+    rel = os.path.relpath(src, root).replace("\\", "/")
+    fin = {"size": size, "strength": strength, "from": {"subfolder": os.path.dirname(rel), "filename": os.path.basename(rel)}}
+    keep = ("prompt", "model", "loras", "format", "quality", "ref", "control", "strength", "preset", "palette", "haze", "light", "shot", "char", "cost", "sketch")
+    # quality и format — как у черновика: «Ещё 4 таких» рисует снова черновики
+    out = dict({k: meta.get(k) for k in keep}, model=model, loras=loras, w=fw, h=fh, steps=FIN.STEPS, cfg=1.0, seed=meta.get("seed"),
+               group=group, index=0, label="", compare=False, finish=fin)
+    tag = {"kind": "finish", "group": group, "index": 0, "total": 1, "label": "довести до " + size.upper(), "prompt": st["prompt"][:120], "seed": seed}
+    g = finish_graph(st, rel + " [output]", passes, FIN.STRENGTH[strength], seed, f"{OUT_SUB}/{now:%Y-%m-%d}/{now:%H%M%S}_{group}")
+    pid = await _post_prompt(g, {"client_id": cid, "meta": out, "tag": tag})
+    return web.json_response({"ids": [pid], "meta": out})
 
 
 def _png_meta(path):
@@ -1249,6 +1437,6 @@ if os.name == "nt":
     threading.Thread(target=_closer, name="krea-studio-closer", daemon=True).start()
 
 
-NODE_CLASS_MAPPINGS = dict(SHOT.NODES) if SHOT else {}
+NODE_CLASS_MAPPINGS = {k: v for m in (SHOT, CAST, FIN) if m for k, v in m.NODES.items()}
 NODE_DISPLAY_NAME_MAPPINGS = {}
 print("[krea-studio] окно: http://127.0.0.1:8188/krea/")
