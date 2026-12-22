@@ -48,6 +48,7 @@ def clean(o, input_dir):
         from .cast import clean_points
         res["two"] = _pic(o["two"], input_dir)
         res["points"] = clean_points(o.get("points"))
+        res["duo"] = "close" if o.get("duo") == "close" else "free"
     return res
 
 

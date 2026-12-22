@@ -16,12 +16,13 @@ const SKETCH = (() => {
   function show(k) { K = Object.assign(def(), k || {}); S.sketch = K; draw(); }
   function word() { return K.free < 0.2 ? 'почти как на наброске' : K.free < 0.45 ? 'держится близко' : K.free < 0.7 ? 'композиция та же, детали свои' : 'только общая раскладка'; }
   function draw() {
+    UI.sync();
     const has = !!K.name;
     E('skCard').hidden = !info().supported;
     E('skOn').hidden = E('skClear').hidden = E('skOpts').hidden = E('skImg').hidden = !has;
     E('skOn').classList.toggle('on', K.on); E('skOpts').classList.toggle('off', !K.on);
     E('skTxt').hidden = has && !busy;
-    E('skTxt').textContent = busy ? 'Загружаю…' : 'Перетащи скетч или фотобаш, кликни или вставь Ctrl+V (сначала кликни сюда)';
+    E('skTxt').textContent = busy ? 'Загружаю…' : 'Брось сюда скетч или фотобаш, кликни или вставь Ctrl+V';
     if (has) { const u = urlOf(K.name); if (E('skImg').getAttribute('src') !== u) E('skImg').src = u; }
     segSet('skKind', K.kind);
     E('skFree').value = K.free; E('skFreeOut').textContent = Math.round(K.free * 100) + '%'; E('skWord').textContent = word();
@@ -31,7 +32,7 @@ const SKETCH = (() => {
   function drawDl() {
     const d = info().dl || {}, work = d.state === 'work';
     E('skGetBtn').disabled = work;
-    E('skGetBtn').textContent = work ? `Скачиваю… ${d.pct || 0} %` : `⬇ Скачать лору линий (${info().size_mb || 457} МБ)`;
+    E('skGetBtn').textContent = work ? `Скачиваю… ${d.pct || 0} %` : `Скачать лору линий (${info().size_mb || 457} МБ)`;
     E('skGetHint').textContent = d.state === 'error' ? 'Не скачалось: ' + d.error : 'Один раз. Без неё рисунок линиями держится заметно хуже.';
   }
   async function pollDl() {

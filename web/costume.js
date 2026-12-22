@@ -16,6 +16,7 @@ const COSTUME = (() => {
     S.cost = C; draw();
   }
   function draw() {
+    UI.sync();
     const inf = info(), c = cur();
     E('costCard').hidden = E('vAsCost').hidden = !inf.supported;
     E('costCard').classList.toggle('dim', !isTurbo(S.model));
@@ -26,7 +27,7 @@ const COSTUME = (() => {
     drawDl();
     E('costImg').hidden = !c; E('costTxt').hidden = !!c && !busy; E('costOpts').hidden = !c;
     if (c) { const u = urlOf(c.name); if (E('costImg').getAttribute('src') !== u) E('costImg').src = u; }
-    E('costTxt').textContent = busy ? 'Готовлю костюм…' : 'Перетащи картинку с костюмом, кликни или вставь Ctrl+V (сначала кликни сюда)';
+    E('costTxt').textContent = busy ? 'Готовлю костюм…' : 'Брось сюда картинку с костюмом, кликни или вставь Ctrl+V';
     const box = E('costCrops'); box.innerHTML = '';
     box.hidden = C.crops.length < 2;
     C.crops.forEach((x, i) => {
@@ -47,7 +48,7 @@ const COSTUME = (() => {
   function drawDl() {
     const inf = info(), d = inf.dl || {}, work = d.state === 'work';
     E('costGetBtn').disabled = work;
-    E('costGetBtn').textContent = work ? `Скачиваю… ${d.pct || 0} %` : `⬇ Скачать лору переодевания (${((inf.size_mb || 1143) / 1000).toFixed(1).replace('.', ',')} ГБ)`;
+    E('costGetBtn').textContent = work ? `Скачиваю… ${d.pct || 0} %` : `Скачать лору переодевания (${((inf.size_mb || 1143) / 1000).toFixed(1).replace('.', ',')} ГБ)`;
     E('costGetHint').textContent = d.state === 'error' ? 'Не скачалось: ' + d.error : 'Один раз, потом слот заработает.';
   }
   async function pollDl() {

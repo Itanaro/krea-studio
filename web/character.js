@@ -26,7 +26,7 @@ const CHARACTER = (() => {
     const n = N(i), c = cur(i), h = H(i);
     E('charImg' + n).hidden = !c; E('charTxt' + n).hidden = !!c && !busy[i]; E('charOpts' + n).hidden = !c;
     if (c) { const u = urlOf(c.name); if (E('charImg' + n).getAttribute('src') !== u) E('charImg' + n).src = u; }
-    E('charTxt' + n).textContent = busy[i] ? 'Ищу лицо…' : 'Перетащи ассет или картинку с героем, кликни или вставь Ctrl+V (сначала кликни сюда)';
+    E('charTxt' + n).textContent = busy[i] ? 'Ищу лицо…' : 'Брось сюда ассет или картинку с героем, кликни или вставь Ctrl+V';
     const box = E('charFaces' + n); box.innerHTML = '';
     box.hidden = h.crops.length < 2;
     h.crops.forEach((x, k) => {
@@ -42,6 +42,7 @@ const CHARACTER = (() => {
     E('charRe' + n).disabled = !!jobs[i]; E('charRe' + n).hidden = !INFO.has_describe;
   }
   function draw() {
+    UI.sync();
     const inf = info(), c = cur(), d = duo();
     E('charCard').hidden = !inf.supported;
     E('charCard').classList.toggle('dim', !isTurbo(S.model));
@@ -54,7 +55,7 @@ const CHARACTER = (() => {
     E('charAdd').hidden = !(inf.duo && c) || open;
     E('char2').hidden = !open;
     E('charSeats').hidden = !(open && cur(1));
-    E('charWho').textContent = open ? 'Герой А: внешность и одежда' : 'Внешность словами';
+    E('charWho').textContent = open ? 'Внешность' : 'Внешность';
     E('charHint').textContent = open ? 'Одежду каждого пиши в его описание, позу и место — в общий промпт.'
       : 'Одежду, позу и место пиши в промпте.' + (inf.duo ? '' : ' Сходство держится на одном герое, второго опиши словами там же.');
     E('charStr').value = C.strength; E('charStrOut').textContent = (+C.strength).toFixed(2);
@@ -123,7 +124,7 @@ const CHARACTER = (() => {
   function drawDl() {
     const inf = info(), d = inf.dl || {}, work = d.state === 'work';
     E('charGetBtn').disabled = work;
-    E('charGetBtn').textContent = work ? `Скачиваю… ${d.pct || 0} %` : `⬇ Скачать лору сходства (${inf.size_mb || 229} МБ)`;
+    E('charGetBtn').textContent = work ? `Скачиваю… ${d.pct || 0} %` : `Скачать лору сходства (${inf.size_mb || 229} МБ)`;
     E('charGetHint').textContent = d.state === 'error' ? 'Не скачалось: ' + d.error : 'Один раз, потом слот заработает.';
   }
   async function pollDl() {
@@ -132,7 +133,7 @@ const CHARACTER = (() => {
     const st = (info().dl || {}).state;
     if (st === 'work') { drawDl(); dlTimer = setTimeout(pollDl, 1000); return; }
     draw();
-    if (info().ready) toast('Лора сходства на месте, слот «Персонаж» готов');
+    if (info().ready) toast('Лора сходства на месте, слот «Герой» готов');
   }
 
   /* ---- картинка в слот ---- */
@@ -183,13 +184,13 @@ const CHARACTER = (() => {
     order() {
       const c = cur(), t = cur(1); if (!active()) return null;
       const o = { name: c.name, strength: +C.strength, desc: c.desc || '' };
-      return duo() ? Object.assign(o, { two: { name: t.name, desc: t.desc || '' }, points: C.points.map(p => p.slice()) }) : o;
+      return duo() ? Object.assign(o, { two: { name: t.name, desc: t.desc || '' }, points: C.points.map(p => p.slice()), duo: C.duo === 'close' ? 'close' : 'free' }) : o;
     },
     /** из настроек готовой картинки */
     from(m) {
       if (!m || !m.name) return Object.assign({}, C, { on: false });
       const one = x => [{ name: x.name, kind: 'face', desc: x.desc || '' }];
-      return { on: true, crops: one(m), sel: 0, strength: m.strength || 1, points: m.points || SEATS(), seatRef: S.ref ? S.ref.name : '',
+      return { on: true, crops: one(m), sel: 0, strength: m.strength || 1, points: m.points || SEATS(), duo: m.duo || 'free', seatRef: S.ref ? S.ref.name : '',
         two: m.two ? { open: true, crops: one(m.two), sel: 0 } : { open: false, crops: [], sel: 0 } };
     },
     /** описание ещё пишется — «Нарисовать» его дождётся */
