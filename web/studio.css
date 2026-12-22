@@ -290,3 +290,13 @@ input[type=range] { accent-color: var(--brand); padding: 0; background: transpar
 .hzRow { display: grid; grid-template-columns: auto 104px 1fr; gap: 8px; align-items: center; margin-top: 6px; font-size: 13px; }
 .hzRow input:disabled { opacity: .3; }
 #hzMap { display: block; margin: 10px auto 0; border-radius: 8px; border: 1px solid var(--line-2); cursor: grab; touch-action: none; }
+
+/* ---------- тип освещения ---------- */
+#ltNow { margin-left: auto; font-weight: 550; text-transform: none; letter-spacing: 0; font-size: 12.5px; color: var(--ink-3); }
+#ltNow.on { color: var(--brand-2); }
+.ltGrid { display: grid; align-items: start; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.ltGrid button { padding: 0; border: 0; background: transparent; color: var(--ink-2); font-size: 11px; line-height: 1.25; min-width: 0; }
+.ltGrid i { display: block; aspect-ratio: 1; border-radius: 9px; background: var(--card-2) url(/krea/static/lights.jpg) no-repeat; border: 1px solid var(--line-2); margin-bottom: 3px; }
+.ltGrid button:hover { color: var(--ink); } .ltGrid button:hover i { border-color: var(--brand); }
+.ltGrid button.on { color: var(--brand-2); font-weight: 650; }
+.ltGrid button.on i { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--brand); }

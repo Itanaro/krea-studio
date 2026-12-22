@@ -172,7 +172,10 @@ def draw_graph(o, seed, prefix):
         m = ["53", 0]
     neg = o.get("negative") or NEG
     pal, haze = (o.get("palette"), o.get("haze")) if PAL else (None, None)
-    text = o["prompt"] + (PAL.phrase(pal) if pal and pal.get("text", True) else "") + (PAL.haze_phrase(haze) if haze and haze.get("text", True) else "")
+    if not is_turbo(model):   # RAW (52 шага) карту не «переваривает»: остаётся цветной туман. Там — только фраза
+        pal = dict(pal, map=False, strength=max(0.3, pal["strength"])) if pal else None
+        haze = dict(haze, map=False) if haze else None
+    text = PAL.compose(o["prompt"], pal, haze, o.get("light")) if PAL else o["prompt"]
     if use_pose:
         g["21"] = {"class_type": "DWPreprocessor", "inputs": {
             "image": ["20", 0], "detect_hand": "enable", "detect_body": "enable", "detect_face": "enable",
@@ -614,7 +617,7 @@ async def _trash(request):
 async def _queue(request):
     """{kind: draw|describe, client_id, ...}
     draw: model, loras, prompt, format, quality(1k|2k), count, seed(None=случайный), steps, cfg,
-          ref, control, strength, palette и haze {см. palette.py}, compare {lora, weights[]} — сравнение лоры по весам (один сид).
+          ref, control, strength, palette, haze и light {см. palette.py}, compare {lora, weights[]} — сравнение лоры по весам (один сид).
     describe: image."""
     o = await request.json()
     cid = o.get("client_id") or "krea-studio"
@@ -642,7 +645,8 @@ async def _queue(request):
     w, h, fmt = size_for(o.get("format") or "3:4", o.get("quality") or "2k", _ref_size(ref) if ref else None)
     d_steps, d_cfg = model_defaults(model, bool(ref))
     base = dict(o, prompt=prompt, w=w, h=h, format=fmt,
-                palette=PAL.clean(o.get("palette")) if PAL else None, haze=PAL.clean_haze(o.get("haze")) if PAL else None,
+                palette=PAL.clean(o.get("palette")) if PAL else None, light=o.get("light") if PAL and o.get("light") in PAL.LIGHTS else None,
+                haze=PAL.clean_haze(o.get("haze")) if PAL else None,
                 steps=int(o.get("steps") or d_steps), cfg=float(o.get("cfg") or d_cfg))
     day = datetime.datetime.now().strftime("%Y-%m-%d")
     group = uuid.uuid4().hex[:8]
@@ -683,7 +687,7 @@ async def _queue(request):
     for i, (st, sd, label) in enumerate(jobs):
         seeds.append(sd)
         meta = {k: st.get(k) for k in ("prompt", "model", "loras", "format", "quality", "w", "h", "steps", "cfg",
-                                        "ref", "control", "strength", "preset", "palette", "haze")}
+                                        "ref", "control", "strength", "preset", "palette", "haze", "light")}
         meta.update(seed=sd, group=group, index=i, label=label, compare=bool(label), cols=cols or None)
         tag = {"kind": "draw", "group": group, "index": i, "total": len(jobs), "label": label,
                "prompt": st["prompt"][:120], "seed": sd}

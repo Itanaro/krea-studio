@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Палитра: общий цвет картинки или цвет освещения, выбранные глазами.
+"""Палитра (общий цвет картинки или цвет света, выбранные глазами), дымка и тип освещения.
 
 Как это доходит до Krea (она понимает только текст, поэтому цвет подаётся двумя путями сразу):
 1. «Подмалёвок»: мягкая размытая карта выбранных цветов. Рисование начинается не с чистого шума, а с шума,
@@ -99,22 +99,70 @@ def clean_haze(z):
 
 def haze_where(x, y):
     v = "in the upper part of the frame" if y < 0.34 else "low along the bottom of the frame" if y > 0.66 else "at mid height"
-    h = ", thickest on the left side" if x < 0.34 else ", thickest on the right side" if x > 0.66 else ""
+    h = ", mostly on the left side" if x < 0.34 else ", mostly on the right side" if x > 0.66 else ""
     return v + h
 
 
 def haze_phrase(z):
+    # проверено на 4090 (22.12): слова veil и wisps рисуют буквально ткань и ленты дыма — не использовать
     s = ""
-    for k in ("back", "front"):
-        if k not in z:
-            continue
-        a, w = z[k]["amount"], haze_where(z[k]["x"], z[k]["y"])
-        d = "Thin, delicate" if a < 0.34 else "Soft, clearly visible" if a < 0.7 else "Very dense, thick"
-        if k == "back":
-            s += f" {d} haze drifts in the background behind the characters, {w}, softening the distant background with atmospheric depth."
+    if "back" in z:
+        a, w = z["back"]["amount"], haze_where(z["back"]["x"], z["back"]["y"])
+        if a < 0.34:
+            s += (f" The air behind the characters is slightly hazy, {w}: the distant background looks a little faded "
+                  "and softened by atmospheric perspective.")
+        elif a < 0.7:
+            s += (f" Soft smooth fog fills the air behind the characters, {w}: the background there is pale, low in contrast "
+                  "and dissolves into the fog. The characters themselves stay clear and sharp.")
         else:
-            s += f" {d} out-of-focus wisps of mist float in the foreground, between the camera and the characters, {w}, partly veiling what is behind them."
+            s += (f" Very dense, thick fog fills the background behind the characters, {w}, almost hiding the distant background. "
+                  "The characters themselves stay clear and sharp.")
+    if "front" in z:
+        a, y, w = z["front"]["amount"], z["front"]["y"], haze_where(z["front"]["x"], z["front"]["y"])
+        if a < 0.34:
+            s += f" A little soft, blurry fog hangs close to the camera, {w}, so that part of the picture is slightly faded."
+        elif a < 0.7:
+            s += (f" Soft, smooth, blurry fog hangs close to the camera in front of the characters, {w}, "
+                  "fading out that part of the picture with a gentle gradient.")
+        else:
+            s += (f" Very dense, thick, soft out-of-focus fog fills the foreground between the camera and the characters, {w}, "
+                  "covering that part of the picture." + (" The faces stay clear." if y > 0.5 else ""))
     return s
+
+
+# Тип освещения: (полная фраза; она же без цвета — когда цвет света задан палитрой). Имена и картинки — в web/palette.js
+LIGHTS = {
+    "day": ("bright natural midday daylight from a clear sky, crisp shadows, clean true colors", "bright midday sunlight, crisp shadows"),
+    "overcast": ("soft diffused light of an overcast day, pale grey sky, almost no shadows, muted colors", "soft diffused light of an overcast day, almost no hard shadows"),
+    "dawn": ("early dawn light, a pale pink and lilac sky, cool soft shadows, the first delicate warm rays near the horizon", "early dawn light, soft shadows, the first delicate rays near the horizon"),
+    "golden": ("golden hour sunlight, low warm sun shining from the side, long soft shadows, glowing golden rim light on hair and skin", "low sun shining from the side, long soft shadows, a glowing rim light on hair and skin"),
+    "sunset": ("dramatic sunset light, a burning orange and crimson sky, warm red light on the faces, deep violet shadows", "dramatic sunset light, a burning sky with glowing clouds, light on the faces, deep shadows"),
+    "dusk": ("blue hour twilight after sunset, deep blue ambient light, a faint warm glow left on the horizon", "twilight after sunset, dim ambient light, a faint glow left on the horizon"),
+    "night": ("dark night, very low light, deep blue-black shadows, only faint cool ambient light on the faces", "dark night, very low light, deep shadows, only faint ambient light on the faces"),
+    "moon": ("cold silver moonlight from a full moon, blue shadows, a pale rim light on hair and shoulders", "moonlight from a full moon, a rim light on hair and shoulders"),
+    "city": ("night city light, glowing windows and street lamps, colorful out-of-focus bokeh lights behind, mixed warm and cool reflections on the faces", "night city light, glowing windows and street lamps, out-of-focus bokeh lights behind, reflections on the faces"),
+    "aurora": ("northern lights, a night sky filled with green and violet aurora ribbons, soft green glow on the faces and shoulders", "northern lights, a night sky filled with aurora ribbons, a soft glow on the faces and shoulders"),
+    "storm": ("thunderstorm light, a dark stormy sky with a lightning flash, harsh cold white-blue light, very deep shadows", "thunderstorm light, a dark stormy sky with a lightning flash, harsh light, very deep shadows"),
+    "lamp": ("warm incandescent light bulbs, cozy yellow-orange indoor lamp light, soft warm shadows", "cozy indoor light of incandescent lamps, soft shadows"),
+    "candle": ("candlelight, many small warm flames, soft flickering golden light from below, deep dark surroundings", "candlelight, many small flames, soft flickering light, deep dark surroundings"),
+    "fire": ("light of a burning fireplace, strong orange glow from one side, dancing warm highlights and deep brown shadows", "light of a burning fireplace, a strong glow from one side, dancing highlights and deep shadows"),
+    "neon": ("vivid neon glow from outside the frame, pink light from one side and cyan light from the other, glossy reflections, dark surroundings", "vivid neon glow from outside the frame, glossy reflections, dark surroundings"),
+    "club": ("nightclub stage light, colored spotlights in magenta and blue, visible light beams, dark background", "nightclub stage light, spotlights with visible light beams, dark background"),
+    "blinds": ("hard sunlight coming through window blinds, sharp parallel stripes of light and shadow falling across the faces and bodies", "hard light coming through window blinds, sharp parallel stripes of light and shadow falling across the faces and bodies"),
+    "rays": ("volumetric god rays, visible beams of light falling from above through the air with floating dust", "volumetric god rays, visible beams of light in the air with floating dust"),
+    "magic": ("magical glow, a mysterious luminous turquoise and gold light with floating glowing particles, dark surroundings", "magical glow, a mysterious luminous light with floating glowing particles, dark surroundings"),
+}
+
+
+def compose(prompt, p, z, light):
+    """Промпт + фразы про тип освещения, палитру и дымку (в поле промпта Алисы ничего не меняется)."""
+    pt = phrase(p) if p and p.get("text", True) else ""
+    s = prompt
+    if light in LIGHTS:
+        s += f" The lighting of the whole scene: {LIGHTS[light][1 if pt else 0]}."
+        if pt and p["mode"] == "light":
+            pt = pt.replace("The scene is lit by", "The color of this light:", 1)
+    return s + pt + (haze_phrase(z) if z and z.get("text", True) else "")
 
 
 def where(x, y):
@@ -124,30 +172,49 @@ def where(x, y):
         return f"{v} on {h}"
     if v or h:
         return v or h
-    return "behind the subject, in the center of the frame"
+    return "behind the characters in the center of the frame, outlining them with a rim light"
+
+
+MAP_ONLY = 0.25   # слабее этого — фразы нет, работает одна карта: лёгкий сдвиг гаммы
 
 
 def phrase(p):
+    st = p["strength"]
+    if st < MAP_ONLY:
+        return ""
+
     def nm(h):
         return f"{name(h)} ({h})"
     if p["mode"] == "light":
-        return (f" The scene is lit by strong {nm(p['light'])} light coming from {where(p['x'], p['y'])}; "
-                f"the shadows and the unlit parts of the scene are {nm(p['shadow'])}.")
+        li, sh, w = nm(p["light"]), nm(p["shadow"]), where(p["x"], p["y"])
+        if st < 0.5:
+            return f" The scene is lit by gentle, subtle {li} light coming from {w}, with soft {sh} shadows; skin and clothing mostly keep their natural colors."
+        if st < 0.8:
+            return f" The scene is lit by {li} light coming from {w}; the shadows and the unlit parts of the scene are {sh}."
+        return f" The scene is lit by very strong, saturated {li} light coming from {w}, and nothing else; everything unlit falls into deep {sh} shadow."
     cs = list(dict.fromkeys(nm(c) for c in p["colors"]))
     lst = cs[0] if len(cs) == 1 else ", ".join(cs[:-1]) + " and " + cs[-1]
-    return f" The whole image has a cohesive limited color palette dominated by {lst}: the background, the light and the shadows share these colors."
+    if st < 0.5:
+        return (f" Subtle color grading: the background, the light and the shadows lean gently toward {lst}, "
+                "while skin, hair and clothing keep their natural colors.")
+    if st < 0.8:
+        return f" Cohesive color grading of the whole image: the background, the light and the shadows are {lst}. Clothing and objects stay as described."
+    return (f" The entire image is strongly tinted in a limited color palette of {lst}: the background, the light, the shadows, "
+            "the skin highlights and the clothing all take on these colors.")
 
 
 def sigma0(p, z=None):
-    """С какого уровня шума начинать: 1.0 — карты не видно, меньше — карта держит сильнее."""
+    """С какого уровня шума начинать: 1.0 — карты не видно, меньше — карта держит сильнее.
+    Проверено на 4090: ниже ~0.89 карта вылезает в картинку цветным туманом."""
     for q in (p, z):
         if q and q.get("sigma") is not None:
             return min(1.0, max(0.5, float(q["sigma"])))
     s = 1.0
     if p:
-        s = 0.985 - 0.125 * p["strength"]
+        st = p["strength"]
+        s = 0.955 - 0.04 * st / MAP_ONLY if st < MAP_ONLY else 0.965 - 0.06 * (st - MAP_ONLY) / (1 - MAP_ONLY)
     if z:
-        s = min(s, 0.97 - 0.05 * max(z[k]["amount"] for k in ("back", "front") if k in z))
+        s = min(s, 0.955 - 0.03 * max(z[k]["amount"] for k in ("back", "front") if k in z))
     return s
 
 

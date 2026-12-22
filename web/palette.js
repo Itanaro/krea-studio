@@ -269,3 +269,28 @@ const HAZE = (() => {
   }
   return { def, from, order, label, init, draw, show: z => { Z = z; draw(); } };
 })();
+
+/* Тип освещения: картинки-примеры нарисованы самой Krea (web/lights.jpg, по порядку списка) */
+const LIGHTS = (() => {
+  const LIST = [['day', 'День'], ['overcast', 'Пасмурно'], ['dawn', 'Рассвет'], ['golden', 'Золотой час'], ['sunset', 'Закат'],
+    ['dusk', 'Сумерки'], ['night', 'Ночь'], ['moon', 'Луна'], ['city', 'Ночной город'], ['aurora', 'Сияние'], ['storm', 'Гроза'],
+    ['lamp', 'Лампы'], ['candle', 'Свечи'], ['fire', 'Камин'], ['neon', 'Неон'], ['club', 'Клуб'], ['blinds', 'Жалюзи'], ['rays', 'Лучи'], ['magic', 'Магия']];
+  const q = id => document.getElementById(id);
+  let cur = '';
+  const name = id => (LIST.find(x => x[0] === id) || ['', id])[1];
+  function show(id) {
+    cur = LIST.some(x => x[0] === id) ? id : '';
+    for (const b of q('ltGrid').children) b.classList.toggle('on', b.dataset.v === cur);
+    q('ltNow').textContent = cur ? name(cur) : 'из промпта'; q('ltNow').classList.toggle('on', !!cur);
+  }
+  function init(change) {
+    LIST.forEach(([id, n], i) => {
+      const b = document.createElement('button'), im = document.createElement('i'), t = document.createElement('span');
+      b.dataset.v = id; b.title = n + ' (ещё клик — убрать)'; t.textContent = n;
+      im.style.backgroundPosition = `${100 * i / (LIST.length - 1)}% 0`; im.style.backgroundSize = `${LIST.length * 100}% 100%`;
+      b.append(im, t); b.onclick = () => { show(cur === id ? '' : id); change(cur); };
+      q('ltGrid').appendChild(b);
+    });
+  }
+  return { init, show, name };
+})();
