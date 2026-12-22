@@ -10,7 +10,7 @@ LORA = "krea_outfittransfer.safetensors"
 LORA_URL = "https://huggingface.co/AliveAi/Krea-2-Edit-Outfit-Transfer/resolve/main/" + LORA
 LORA_SIZE = 1142684152
 LORA_SHA = "4d1033032a1a24bb9b09c44b44514c6791241ebc7b91ffe4f5edd70830a8804d"
-NODES = {"TextEncodeKrea2OstrisEdit", "Krea2OstrisEditModelPatch", "FluxKontextMultiReferenceLatentMethod"}
+JOINT = False   # как картинки идут в модель, см. cast.py (выбирается пробами)
 REF_MP = 1.0
 SUB = "krea_costume"
 TRIGGER = "transfer the outfit"
@@ -41,6 +41,12 @@ def compose(prompt, cost):
     p = prompt.strip()
     end = "" if p[-1:] in ".!?" else "."
     return f"{p}{end} The main character is wearing {d[0].lower() + d[1:]}, {TRIGGER}." if d else f"{p}{end} {TRIGGER.capitalize()}."
+
+
+def wear(desc, cost):
+    """Описание героя вместе с одеждой: для кадра на двоих."""
+    a, b = (str(x or "").strip().rstrip(".") for x in (desc, cost.get("desc")))
+    return ", wearing ".join(x for x in (a or "a person", b[:1].lower() + b[1:] if b else "the outfit from the picture") if x) + ", " + TRIGGER
 
 
 # ------------------------------------------------------------------ подготовка рефа
