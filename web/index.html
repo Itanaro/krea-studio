@@ -323,7 +323,9 @@
       <button class="btn ghost" id="vTake">Взять настройки</button>
       <button class="btn ghost" id="vSeed" title="Рисовать дальше с этим сидом">🔒 Этот сид</button>
       <button class="btn ghost" id="vDel" title="В Корзину Windows (Delete)">🗑 В корзину</button>
+      <button class="btn ghost" id="vBefore" title="Держи нажатой — покажу черновик" hidden>👁 Черновик</button>
       <button class="btn" id="vMore">Ещё 4 таких</button>
+      <button class="btn" id="vFinish" title="Увеличить до 2K или 4K и дорисовать детали">✨ Довести</button>
     </div>
   </div>
 </div>
@@ -334,6 +336,20 @@
     <p class="dlgText" id="dlgText" hidden></p>
     <input id="dlgInput">
     <div class="line end sp"><button class="btn ghost" id="dlgNo">Отмена</button><button class="btn" id="dlgYes">Сохранить</button></div>
+  </div>
+</div>
+
+<div class="dlg" id="finDlg" hidden>
+  <div class="dlgBox card">
+    <div class="h">✨ Довести черновик</div>
+    <p class="dlgText">Увеличу и дорисую детали той же моделью и лорами. Черновик останется как есть.</p>
+    <div class="line sp"><span class="k">Размер</span><div class="seg" id="finSize"><button data-v="2k">2K</button><button data-v="4k">4K</button></div></div>
+    <div class="line sp"><span class="k">Дорисовка</span><div class="seg" id="finStr">
+      <button data-v="soft" title="Ближе всего к черновику: просто чётче">Бережно</button>
+      <button data-v="mid" title="Чётче и с новой фактурой. Лицо почти не меняется">Обычно</button>
+      <button data-v="bold" title="Заметно дорисовывает узоры и фактуру. Лицо и цвет глаз могут поменяться">Смело</button></div></div>
+    <div class="hint" id="finHint"></div>
+    <div class="line end sp"><button class="btn ghost" id="finNo">Отмена</button><button class="btn" id="finYes">Довести</button></div>
   </div>
 </div>
 

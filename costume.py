@@ -37,10 +37,12 @@ def clean(o, input_dir):
     return {"name": name, "strength": st, "desc": " ".join(str(o.get("desc") or "").split())[:900]}
 
 
-def compose(prompt, cost):
+def compose(prompt, cost, lora=True):
     d = (cost.get("desc") or "").strip().rstrip(".")
     p = prompt.strip()
     end = "" if p[-1:] in ".!?" else "."
+    if not lora:   # «Довести»: рефа и лоры там нет, одежда уже на картинке, нужны только слова
+        return f"{p}{end} The main character is wearing {d[0].lower() + d[1:]}." if d else p
     return f"{p}{end} The main character is wearing {d[0].lower() + d[1:]}, {TRIGGER}." if d else f"{p}{end} {TRIGGER.capitalize()}."
 
 
