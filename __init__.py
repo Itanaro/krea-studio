@@ -44,6 +44,13 @@ try:
 except Exception:
     CHAR = None
 
+try:
+    from . import cast as CAST
+    if not CAST.READY:
+        CAST = None
+except Exception:
+    CAST = None
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 WEB = os.path.join(HERE, "web")
 # D:\ComfyUI  (base_path = D:\ComfyUI\ComfyUI_windows_portable\ComfyUI)
@@ -159,6 +166,7 @@ def draw_graph(o, seed, prefix):
     char = o.get("char") if CHAR else None
     if char and ref:   # картинку героя и скелет одним проходом не подать: с персонажем позу держит глубина
         control = "depth"
+    duo = bool(char and char.get("two") and CAST)
     use_pose = bool(ref) and control in ("pose", "both")
     use_depth = bool(ref) and control in ("depth", "both")
     g = {
@@ -176,7 +184,8 @@ def draw_graph(o, seed, prefix):
         g["31"] = {"class_type": "LoraLoaderModelOnly", "inputs": {"model": ["30", 0], "lora_name": POSE_LORA, "strength_model": pose_w}}
         m = ["31", 0]
     if char:   # сходство: своя лора + картинка героя в промпте и в модели (см. character.py)
-        g["32"] = {"class_type": "Krea2OstrisEditModelPatch", "inputs": {"model": m, "kv_cache": True}}
+        g["32"] = ({"class_type": "KreaStudioCastModel", "inputs": {"model": m}} if CAST else   # узел ostris глушит «Глубину», см. cast.py
+                   {"class_type": "Krea2OstrisEditModelPatch", "inputs": {"model": m, "kv_cache": True}})
         g["33"] = {"class_type": "LoraLoaderModelOnly", "inputs": {"model": ["32", 0], "lora_name": CHAR.REID, "strength_model": char["strength"]}}
         m = ["33", 0]
     for i, l in enumerate(x for x in (o.get("loras") or []) if x.get("on", True) and x.get("name")):
@@ -197,7 +206,11 @@ def draw_graph(o, seed, prefix):
     if not is_turbo(model):   # RAW (52 шага) карту не «переваривает»: остаётся цветной туман. Там — только фраза
         pal = dict(pal, map=False, strength=max(0.3, pal["strength"])) if pal else None
         haze = dict(haze, map=False) if haze else None
-    text = CHAR.compose(o["prompt"], char) if char else o["prompt"]
+    own = []
+    if duo:
+        text, own = CAST.texts(o["prompt"], [char["desc"], char["two"]["desc"]], char["points"])
+    else:
+        text = CHAR.compose(o["prompt"], char) if char else o["prompt"]
     tail = PAL.compose("", pal, haze, o.get("light")) if PAL else ""
     text = SHOT.frame(text, shot, tail) if shot else text + tail
     if use_pose:
@@ -214,7 +227,15 @@ def draw_graph(o, seed, prefix):
     elif char:
         g["34"] = {"class_type": "LoadImage", "inputs": {"image": char["name"]}}
         g["35"] = {"class_type": "ImageScaleToTotalPixels", "inputs": {"image": ["34", 0], "upscale_method": "area", "megapixels": CHAR.REF_MP, "resolution_steps": 16}}
-        for a, b, t in (("5", "25", text), ("6", "26", neg)):
+        if CAST:
+            who = {"clip": ["2", 0], "vae": ["3", 0], "image1": ["35", 0]}
+            if duo:
+                g["36"] = {"class_type": "LoadImage", "inputs": {"image": char["two"]["name"]}}
+                g["37"] = {"class_type": "ImageScaleToTotalPixels", "inputs": {"image": ["36", 0], "upscale_method": "area", "megapixels": CHAR.REF_MP, "resolution_steps": 16}}
+                who.update(image2=["37", 0], own1=own[0], own2=own[1], points=json.dumps(char["points"]), apart=CAST.APART)
+            g["25"] = {"class_type": "KreaStudioCastText", "inputs": dict(who, text=text)}
+            g["26"] = {"class_type": "KreaStudioCastText", "inputs": dict(who, text=neg, **({"own1": neg, "own2": neg} if duo else {}))}
+        for a, b, t in () if CAST else (("5", "25", text), ("6", "26", neg)):
             g[a] = {"class_type": "TextEncodeKrea2OstrisEdit", "inputs": {"clip": ["2", 0], "prompt": t, "vae": ["3", 0], "image1": ["35", 0]}}
             g[b] = {"class_type": "FluxKontextMultiReferenceLatentMethod", "inputs": {"conditioning": [a, 0], "reference_latents_method": "index_timestep_zero"}}
         pos, ng = ["25", 0], ["26", 0]
@@ -242,6 +263,9 @@ def draw_graph(o, seed, prefix):
         g["70"] = {"class_type": "KreaStudioShotCrop", "inputs": {"image": ["9", 0], "shot": shot}}
         g["71"] = {"class_type": "ImageScale", "inputs": {"image": ["70", 0], "upscale_method": "lanczos", "width": fw, "height": fh, "crop": "disabled"}}
         g["72"] = {"class_type": "VAEEncode", "inputs": {"pixels": ["71", 0], "vae": ["3", 0]}}
+        if duo:   # кадр сдвинулся: чья где половина — по лицам на вырезке
+            g["78"] = {"class_type": "KreaStudioCastSeat", "inputs": {"cond": pos, "image": ["71", 0]}}
+            pos = ["78", 0]
         g["73"] = {"class_type": "ManualSigmas", "inputs": {"sigmas": PAL.sigmas(SHOT.ZOOM_SIGMA, max(4, round(int(o["steps"]) * 0.75)))}}
         g["74"] = {"class_type": "KSamplerSelect", "inputs": {"sampler_name": "euler"}}
         g["75"] = {"class_type": "SamplerCustom", "inputs": {
@@ -382,7 +406,7 @@ def _char_info():
         return {"supported": False, "ready": False}
     ok = CHAR.NODES <= _node_names()
     p = folder_paths.get_full_path("loras", CHAR.REID)
-    return {"supported": ok, "ready": bool(ok and p and os.path.getsize(p) == CHAR.REID_SIZE), "size_mb": round(CHAR.REID_SIZE / 1e6), "dl": CHAR.status()}
+    return {"supported": ok, "ready": bool(ok and p and os.path.getsize(p) == CHAR.REID_SIZE), "duo": CAST is not None, "size_mb": round(CHAR.REID_SIZE / 1e6), "dl": CHAR.status()}
 
 
 @routes.get("/krea/api/char/status")
@@ -408,6 +432,8 @@ async def _char_faces(request):
     if CHAR is None or not p.startswith(root + os.sep) or not os.path.isfile(p):
         return web.json_response({"error": "картинка не нашлась"}, status=400)
     try:
+        if o.get("heads"):   # только где лица: точки «кто где» по рефу позы
+            return web.json_response({"heads": await asyncio.get_running_loop().run_in_executor(None, CHAR.heads, p)})
         return web.json_response({"crops": await asyncio.get_running_loop().run_in_executor(None, CHAR.crops, p, root)})
     except Exception as e:
         return web.json_response({"error": f"не смогла открыть картинку: {e}"}, status=500)
@@ -700,7 +726,7 @@ async def _trash(request):
 async def _queue(request):
     """{kind: draw|describe, client_id, ...}
     draw: model, loras, prompt, format, quality(1k|2k), count, seed(None=случайный), steps, cfg,
-          ref, control, strength, palette, haze и light {см. palette.py}, shot {см. shot.py}, char {name, strength, desc} (см. character.py), compare {lora, weights[]} — сравнение лоры по весам (один сид).
+          ref, control, strength, palette, haze и light {см. palette.py}, shot {см. shot.py}, char {name, strength, desc, two {name, desc}, points} (см. character.py, cast.py), compare {lora, weights[]} — сравнение лоры по весам (один сид).
     describe: image."""
     o = await request.json()
     cid = o.get("client_id") or "krea-studio"
@@ -1161,6 +1187,6 @@ if os.name == "nt":
     threading.Thread(target=_closer, name="krea-studio-closer", daemon=True).start()
 
 
-NODE_CLASS_MAPPINGS = dict(SHOT.NODES) if SHOT else {}
+NODE_CLASS_MAPPINGS = dict(SHOT.NODES if SHOT else {}, **(CAST.NODES if CAST else {}))
 NODE_DISPLAY_NAME_MAPPINGS = {}
 print("[krea-studio] окно: http://127.0.0.1:8188/krea/")
