@@ -33,6 +33,10 @@ try:
     from . import palette as PAL
 except Exception:
     PAL = None
+try:
+    from . import shot as SHOT
+except Exception:
+    SHOT = None
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 WEB = os.path.join(HERE, "web")
@@ -141,6 +145,11 @@ def draw_graph(o, seed, prefix):
     ref = o.get("ref") or ""
     control = o.get("control") or "depth"
     strength = float(o.get("strength", 1.0))
+    shot = (o.get("shot") or "") if SHOT and not ref else ""   # с рефом позы кадрирование задаёт реф
+    zoom = SHOT.zoom(shot, o["w"], o["h"]) if shot and PAL else None
+    fw, fh = o["w"], o["h"]
+    if zoom and fw * fh > 1.6e6:   # крупный в 2K: первый проход — в половинном размере, второй — в полном
+        o = dict(o, w=fw // 2, h=fh // 2)
     use_pose = bool(ref) and control in ("pose", "both")
     use_depth = bool(ref) and control in ("depth", "both")
     g = {
@@ -175,7 +184,8 @@ def draw_graph(o, seed, prefix):
     if not is_turbo(model):   # RAW (52 шага) карту не «переваривает»: остаётся цветной туман. Там — только фраза
         pal = dict(pal, map=False, strength=max(0.3, pal["strength"])) if pal else None
         haze = dict(haze, map=False) if haze else None
-    text = PAL.compose(o["prompt"], pal, haze, o.get("light")) if PAL else o["prompt"]
+    text = SHOT.frame(o["prompt"], shot) if shot else o["prompt"]
+    text = PAL.compose(text, pal, haze, o.get("light")) if PAL else text
     if use_pose:
         g["21"] = {"class_type": "DWPreprocessor", "inputs": {
             "image": ["20", 0], "detect_hand": "enable", "detect_body": "enable", "detect_face": "enable",
@@ -206,7 +216,20 @@ def draw_graph(o, seed, prefix):
             "model": m, "add_noise": True, "noise_seed": seed, "cfg": float(o["cfg"]), "positive": pos, "negative": ng,
             "sampler": ["63", 0], "sigmas": ["62", 0], "latent_image": ["61", 0]}}
     g["9"] = {"class_type": "VAEDecode", "inputs": {"samples": ["8", 0], "vae": ["3", 0]}}
-    g["10"] = {"class_type": "SaveImage", "inputs": {"images": ["9", 0], "filename_prefix": prefix}}
+    if zoom:
+        # крупный план: вырезаем верх кадра с лицами, увеличиваем и дорисовываем (см. shot.py)
+        cw, ch = round(o["w"] * zoom[0]), round(o["h"] * zoom[0])
+        g["70"] = {"class_type": "ImageCrop", "inputs": {"image": ["9", 0], "width": cw, "height": ch,
+                                                         "x": (o["w"] - cw) // 2, "y": round(o["h"] * zoom[1])}}
+        g["71"] = {"class_type": "ImageScale", "inputs": {"image": ["70", 0], "upscale_method": "lanczos", "width": fw, "height": fh, "crop": "disabled"}}
+        g["72"] = {"class_type": "VAEEncode", "inputs": {"pixels": ["71", 0], "vae": ["3", 0]}}
+        g["73"] = {"class_type": "ManualSigmas", "inputs": {"sigmas": PAL.sigmas(SHOT.ZOOM_SIGMA, max(4, round(int(o["steps"]) * 0.75)))}}
+        g["74"] = {"class_type": "KSamplerSelect", "inputs": {"sampler_name": "euler"}}
+        g["75"] = {"class_type": "SamplerCustom", "inputs": {
+            "model": m, "add_noise": True, "noise_seed": seed + 1, "cfg": float(o["cfg"]), "positive": pos, "negative": ng,
+            "sampler": ["74", 0], "sigmas": ["73", 0], "latent_image": ["72", 0]}}
+        g["76"] = {"class_type": "VAEDecode", "inputs": {"samples": ["75", 0], "vae": ["3", 0]}}
+    g["10"] = {"class_type": "SaveImage", "inputs": {"images": ["76" if zoom else "9", 0], "filename_prefix": prefix}}
     return g
 
 
@@ -617,7 +640,7 @@ async def _trash(request):
 async def _queue(request):
     """{kind: draw|describe, client_id, ...}
     draw: model, loras, prompt, format, quality(1k|2k), count, seed(None=случайный), steps, cfg,
-          ref, control, strength, palette, haze и light {см. palette.py}, compare {lora, weights[]} — сравнение лоры по весам (один сид).
+          ref, control, strength, palette, haze и light {см. palette.py}, shot {см. shot.py}, compare {lora, weights[]} — сравнение лоры по весам (один сид).
     describe: image."""
     o = await request.json()
     cid = o.get("client_id") or "krea-studio"
@@ -646,6 +669,7 @@ async def _queue(request):
     d_steps, d_cfg = model_defaults(model, bool(ref))
     base = dict(o, prompt=prompt, w=w, h=h, format=fmt,
                 palette=PAL.clean(o.get("palette")) if PAL else None, light=o.get("light") if PAL and o.get("light") in PAL.LIGHTS else None,
+                shot=o.get("shot") if SHOT and o.get("shot") in SHOT.SHOTS and not ref else None,
                 haze=PAL.clean_haze(o.get("haze")) if PAL else None,
                 steps=int(o.get("steps") or d_steps), cfg=float(o.get("cfg") or d_cfg))
     day = datetime.datetime.now().strftime("%Y-%m-%d")
@@ -687,7 +711,7 @@ async def _queue(request):
     for i, (st, sd, label) in enumerate(jobs):
         seeds.append(sd)
         meta = {k: st.get(k) for k in ("prompt", "model", "loras", "format", "quality", "w", "h", "steps", "cfg",
-                                        "ref", "control", "strength", "preset", "palette", "haze", "light")}
+                                        "ref", "control", "strength", "preset", "palette", "haze", "light", "shot")}
         meta.update(seed=sd, group=group, index=i, label=label, compare=bool(label), cols=cols or None)
         tag = {"kind": "draw", "group": group, "index": i, "total": len(jobs), "label": label,
                "prompt": st["prompt"][:120], "seed": sd}
