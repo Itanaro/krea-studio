@@ -772,7 +772,7 @@ async function pollQueue(force) {
     const d = el('div', 'qi' + (run ? ' run' : ''));
     const title = tag.kind === 'describe' ? 'Промпт по картинке' : (tag.prompt || (ex.client_id || '').includes('krea-studio') ? (tag.prompt || 'рисунок') : 'заказ из ящика (Claude)');
     d.appendChild(el('div', 't', title));
-    const sub = (tag.from ? '✉ Claude · ' : '') + (tag.total ? `${(tag.index || 0) + 1} из ${tag.total}${tag.label ? ' · ' + tag.label : ''}` : '');
+    const sub = (tag.from ? 'черновик Claude · ' : '') + (tag.total ? `${(tag.index || 0) + 1} из ${tag.total}${tag.label ? ' · ' + tag.label : ''}` : '');
     d.appendChild(el('div', 's', (run ? 'рисует' : 'ждёт') + (sub ? ' · ' + sub : '')));
     if (run) {
       const m = el('div', 'meter'), b = el('i'); m.appendChild(b); d.appendChild(m);

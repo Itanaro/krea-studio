@@ -58,9 +58,9 @@ const UI = (() => {
     if (f) { const like = f.dataset.v === 'ref'; q('fmtNow').textContent = f.textContent; q('fmtShape').style.setProperty('--r', like ? curSize()[2].replace(':', '/') : f.dataset.v.replace(':', '/')); }
     const by = !q('shotHint').hidden, sh = document.querySelector('#shot .on');
     q('shotBtn').disabled = by; q('shotNow').textContent = by ? (SKETCH.active() ? 'План: по наброску' : 'План: по позе') : 'План: ' + (sh ? sh.lastChild.textContent.toLowerCase() : 'из промпта');
-    q('duoBox').hidden = !!(S.ref && turbo) || SKETCH.active();
+    q('duoBox').hidden = !!(S.ref && turbo) || SKETCH.active() || twoPass(S.shot);   // тут черновика нет: кадр задают реф, набросок или план
     const dm = S.char.duo || 'free'; for (const b of q('duoMode').children) b.classList.toggle('on', b.dataset.v === dm);
-    q('duoHint').textContent = dm === 'free' ? 'Поза живее и динамичнее.' : 'Спокойнее, как в классических катах.';
+    q('duoHint').textContent = (dm === 'free' ? 'Поза живее и динамичнее.' : 'Спокойнее, как в классических катах.') + ' Работает, когда в кадре мужчина и женщина.';
   }
   function sync() { if (!raf) raf = requestAnimationFrame(paint); }
 
