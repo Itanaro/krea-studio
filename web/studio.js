@@ -7,7 +7,7 @@ const DEF = {
   loras: [{ name: 'albron-v1-krea2-krea-2-base-epoch-08.safetensors', weight: 0.9, on: true }],
   preset: 'nova-albron', ref: null, control: 'depth', strength: 1, format: '3:4', quality: '2k', count: 4,
   seed: '', steps: '', cfg: '', negative: '', mode: 'draw', prompt: '',
-  pal: PALETTE.def(), haze: HAZE.def(), light: '', shot: '', char: CHARACTER.def(), cost: COSTUME.def(), fin: { size: '2k', str: 'mid' },
+  pal: PALETTE.def(), haze: HAZE.def(), light: '', shot: '', char: CHARACTER.def(), cost: COSTUME.def(), fin: { str: 'mid' },
   cmp: { loras: ['albron-v1-krea2-krea-2-base-epoch-08.safetensors'], weights: '0, 0.3, 0.6, 0.9, 1.2', seeds: 1 },
 };
 const FMT = { '3:4': [1536, 2048], '4:3': [2048, 1536], '16:9': [2048, 1152], '9:16': [1152, 2048], '1:1': [2048, 2048], '2:3': [1376, 2048], '3:2': [2048, 1376] };
@@ -507,7 +507,7 @@ function fillCell(c, im, meta) {
   const acts = el('div', 'acts');
   const mk = (t, title, fn) => { const b = el('button', null, t); b.title = title; b.onclick = e => { e.stopPropagation(); fn(); }; acts.appendChild(b); };
   mk('⧉', 'Копировать (потом Ctrl+V в Проявку)', () => copyCell(c));
-  if (canFinish(meta)) mk('✨', 'Довести до 2K–4K с деталями', () => askFinish(c));
+  if (canFinish(meta)) mk('✨', 'Довести до 2K с деталями', () => askFinish(c));
   mk('◎', 'Взять рефом на позу', () => asRef(c));
   mk('📁', 'Показать в папке', () => api('/krea/api/open', { subfolder: im.subfolder, filename: im.filename }).catch(e => toast(e.message)));
   mk('🗑', 'В Корзину Windows', () => trashCells([c]));
@@ -546,34 +546,31 @@ function takeSettings(m) {
   toast('Настройки взяты' + (m.seed ? ' (сид ' + m.seed + ' — впиши, если нужен тот же)' : ''));
 }
 
-/* --- довести: 2K–4K с дорисовкой деталей (finish.py) --- */
+/* --- довести до 2K с дорисовкой деталей (finish.py). 4K сервер умеет, в окне его нет: работаем в 2K --- */
 const FIN_STR = { soft: 'бережно', mid: 'обычно', bold: 'смело' };
 const longSide = m => Math.max((m || {}).w || 0, (m || {}).h || 0);
-const canFinish = m => !!INFO.finish && longSide(m) > 0 && longSide(m) < 3900;
+const canFinish = m => !!INFO.finish && longSide(m) > 0 && longSide(m) < 1950;
 let finCell = null;
 function finHint() {
-  const m = finCell._meta, k = (S.fin.size === '4k' ? 4096 : 2048) / longSide(m), small = longSide(m) < 1500;
+  const m = finCell._meta, k = 2048 / longSide(m);
   const step = Math.max(0.3, ((perFrame(S.model, '2k', false) || 25) - 4) / 8);   // один шаг кадра 2K
-  const sec = Math.round((S.fin.size === '2k' || small ? 5 * step + 1 : 0) + (S.fin.size === '4k' ? 24 * step + 5 : 0));
+  const sec = Math.round(5 * step + 1);
   $('finHint').textContent = `${m.w}×${m.h} → ${Math.round(m.w * k / 16) * 16}×${Math.round(m.h * k / 16) * 16} · примерно ${fmtSec(sec)}`;
 }
 function askFinish(c) {
   finCell = c;
-  const big = longSide(c._meta) > 1950;   // уже 2K — остаётся только 4K
-  $('finSize').querySelector('[data-v="2k"]').disabled = big;
-  if (big) S.fin.size = '4k';
-  segSet('finSize', S.fin.size); segSet('finStr', S.fin.str); finHint();
+  segSet('finStr', S.fin.str); finHint();
   $('finDlg').hidden = false; $('finYes').focus();
 }
 async function runFinish() {
   const c = finCell; $('finDlg').hidden = true;
   if (!c || !c._im) return;
   try {
-    const r = await api('/krea/api/queue', { kind: 'finish', client_id: CID, subfolder: c._im.subfolder, filename: c._im.filename, size: S.fin.size, strength: S.fin.str });
+    const r = await api('/krea/api/queue', { kind: 'finish', client_id: CID, subfolder: c._im.subfolder, filename: c._im.filename, size: '2k', strength: S.fin.str });
     const g = makeGroup(r.meta, true);
     jobs.set(r.ids[0], { kind: 'draw', cell: waitCell(g, r.meta.w, r.meta.h, ''), meta: r.meta });
     $('results').prepend(g); $('viewer').hidden = true;
-    toast('Довожу до ' + S.fin.size.toUpperCase() + ' — появится сверху'); pollQueue();
+    toast('Довожу до 2K — появится сверху'); pollQueue();
   } catch (e) { toast('Не получилось: ' + e.message, 6000); }
 }
 
@@ -1112,7 +1109,6 @@ $('vDel').onclick = vDelete;
 $('vFinish').onclick = () => askFinish(vCells[vIdx]);
 $('vBefore').onpointerdown = e => { $('vBefore').setPointerCapture(e.pointerId); vBefore(true); };
 $('vBefore').onpointerup = $('vBefore').onpointercancel = () => vBefore(false);
-segOn('finSize', v => { S.fin.size = v; finHint(); });
 segOn('finStr', v => { S.fin.str = v; });
 $('finNo').onclick = () => { $('finDlg').hidden = true; };
 $('finYes').onclick = runFinish;
