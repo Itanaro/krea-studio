@@ -12,8 +12,8 @@ const DEF = {
 };
 const FMT = { '3:4': [1536, 2048], '4:3': [2048, 1536], '16:9': [2048, 1152], '9:16': [1152, 2048], '1:1': [2048, 2048], '2:3': [1376, 2048], '3:2': [2048, 1376] };
 const SHOTS = { wide: 'общий', full: 'в рост', knee: 'по колено', waist: 'по пояс', bust: 'по грудь', close: 'крупный' };
-// «крупный» и вертикальный «по пояс» рисуются в два прохода (shot.py: zoom)
-const twoPass = (shot, w, h) => shot === 'close' || (shot === 'waist' && w <= h);
+// по пояс и ближе — в два прохода (shot.py: two_pass)
+const twoPass = shot => ['waist', 'bust', 'close'].includes(shot);
 let S = JSON.parse(JSON.stringify(DEF));
 let INFO = { models: [], loras: [] };
 let PRESETS = [];
@@ -158,7 +158,7 @@ function perFrame(model, quality, ref, exact) {
   return m[speedKey(model, quality, !ref)] || 0;
 }
 function rememberSpeed(meta, sec) {
-  if (meta && twoPass(meta.shot, meta.w, meta.h)) return;   // два прохода — не портим замеры обычного кадра
+  if (meta && twoPass(meta.shot)) return;   // два прохода — не портим замеры обычного кадра
   if (!meta || !meta.model || !(sec > 2) || sec > 3600) return;
   let m = {}; try { m = JSON.parse(localStorage.getItem(SPEED_KEY) || '{}'); } catch (e) { /* */ }
   const k = speedKey(meta.model, meta.quality || '2k', !!meta.ref);
@@ -312,7 +312,7 @@ function sizeHint() {
   const measured = perFrame(S.model, S.quality, ref);
   const per = measured || (isTurbo(S.model) ? (ref ? 50 : 40) : 270) * (S.quality === '1k' ? 0.35 : 1);
   $('shotRow').classList.toggle('dim', ref); $('shotHint').hidden = !ref;
-  const zoom = !ref && twoPass(S.shot, w, h) ? (S.quality === '1k' ? 1.7 : 1.2) : 1;
+  const zoom = !ref && twoPass(S.shot) ? (S.quality === '1k' ? 1.7 : 1.2) : 1;
   const n = S.mode === 'compare' ? cmpWeights().length * S.cmp.seeds * Math.max(1, S.cmp.loras.length) : S.count;
   const sec = Math.round(per * n * zoom);
   $('sizeHint').textContent = `${w}×${h}${S.format === 'ref' ? ' (' + f + ' как у рефа)' : ''} · ${n} шт. ≈ ${sec < 90 ? sec + ' с' : Math.round(sec / 60) + ' мин'}`;

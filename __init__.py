@@ -152,7 +152,7 @@ def draw_graph(o, seed, prefix):
     control = o.get("control") or "depth"
     strength = float(o.get("strength", 1.0))
     shot = (o.get("shot") or "") if SHOT and not ref else ""   # с рефом позы кадрирование задаёт реф
-    zoom = SHOT.zoom(shot, o["w"], o["h"]) if shot and PAL else None
+    zoom = bool(shot and PAL and CHAR and SHOT.two_pass(shot))
     fw, fh = o["w"], o["h"]
     if zoom and fw * fh > 1.6e6:   # крупный в 2K: первый проход — в половинном размере, второй — в полном
         o = dict(o, w=fw // 2, h=fh // 2)
@@ -198,8 +198,8 @@ def draw_graph(o, seed, prefix):
         pal = dict(pal, map=False, strength=max(0.3, pal["strength"])) if pal else None
         haze = dict(haze, map=False) if haze else None
     text = CHAR.compose(o["prompt"], char) if char else o["prompt"]
-    text = SHOT.frame(text, shot) if shot else text
-    text = PAL.compose(text, pal, haze, o.get("light")) if PAL else text
+    tail = PAL.compose("", pal, haze, o.get("light")) if PAL else ""
+    text = SHOT.frame(text, shot, tail) if shot else text + tail
     if use_pose:
         g["21"] = {"class_type": "DWPreprocessor", "inputs": {
             "image": ["20", 0], "detect_hand": "enable", "detect_body": "enable", "detect_face": "enable",
@@ -238,10 +238,8 @@ def draw_graph(o, seed, prefix):
             "sampler": ["63", 0], "sigmas": ["62", 0], "latent_image": ["61", 0]}}
     g["9"] = {"class_type": "VAEDecode", "inputs": {"samples": ["8", 0], "vae": ["3", 0]}}
     if zoom:
-        # крупный план: вырезаем верх кадра с лицами, увеличиваем и дорисовываем (см. shot.py)
-        cw, ch = round(o["w"] * zoom[0]), round(o["h"] * zoom[0])
-        g["70"] = {"class_type": "ImageCrop", "inputs": {"image": ["9", 0], "width": cw, "height": ch,
-                                                         "x": (o["w"] - cw) // 2, "y": round(o["h"] * zoom[1])}}
+        # по пояс и ближе: вырезаем кадр от найденных лиц, увеличиваем и дорисовываем (см. shot.py)
+        g["70"] = {"class_type": "KreaStudioShotCrop", "inputs": {"image": ["9", 0], "shot": shot}}
         g["71"] = {"class_type": "ImageScale", "inputs": {"image": ["70", 0], "upscale_method": "lanczos", "width": fw, "height": fh, "crop": "disabled"}}
         g["72"] = {"class_type": "VAEEncode", "inputs": {"pixels": ["71", 0], "vae": ["3", 0]}}
         g["73"] = {"class_type": "ManualSigmas", "inputs": {"sigmas": PAL.sigmas(SHOT.ZOOM_SIGMA, max(4, round(int(o["steps"]) * 0.75)))}}
@@ -250,7 +248,8 @@ def draw_graph(o, seed, prefix):
             "model": m, "add_noise": True, "noise_seed": seed + 1, "cfg": float(o["cfg"]), "positive": pos, "negative": ng,
             "sampler": ["74", 0], "sigmas": ["73", 0], "latent_image": ["72", 0]}}
         g["76"] = {"class_type": "VAEDecode", "inputs": {"samples": ["75", 0], "vae": ["3", 0]}}
-    g["10"] = {"class_type": "SaveImage", "inputs": {"images": ["76" if zoom else "9", 0], "filename_prefix": prefix}}
+        g["77"] = {"class_type": "KreaStudioShotPick", "inputs": {"image": ["9", 0], "crop": ["70", 0], "always": o["w"] != fw, "refined": ["76", 0]}}
+    g["10"] = {"class_type": "SaveImage", "inputs": {"images": ["77" if zoom else "9", 0], "filename_prefix": prefix}}
     return g
 
 
@@ -1162,6 +1161,6 @@ if os.name == "nt":
     threading.Thread(target=_closer, name="krea-studio-closer", daemon=True).start()
 
 
-NODE_CLASS_MAPPINGS = {}
+NODE_CLASS_MAPPINGS = dict(SHOT.NODES) if SHOT else {}
 NODE_DISPLAY_NAME_MAPPINGS = {}
 print("[krea-studio] окно: http://127.0.0.1:8188/krea/")
