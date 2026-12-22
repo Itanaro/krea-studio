@@ -167,7 +167,7 @@ def draw_graph(o, seed, prefix):
     if char and ref:   # картинку героя и скелет одним проходом не подать: с персонажем позу держит глубина
         control = "depth"
     lines = bool(sk and sk["kind"] == "lines" and sk.get("lora", 1) and is_turbo(model))   # рисунок линиями ведёт лора (sketch.py)
-    big = lines and fw * fh > 1.1e6   # реф линий больше 1 Мп узел ужимает, и он съезжает: сначала 1K, потом дорисовка в 2K
+    big = bool(sk) and fw * fh > 1.1e6   # сначала 1K, потом дорисовка в 2K (реф линий больше 1 Мп узел ужимает, и он съезжает)
     if big:
         o = dict(o, w=fw // 2, h=fh // 2)
     use_pose = bool(ref) and control in ("pose", "both")
