@@ -313,15 +313,16 @@ input[type=range] { accent-color: var(--brand); padding: 0; background: transpar
 .charFaces img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .charFaces span { position: absolute; left: 0; right: 0; bottom: 0; font-size: 10px; line-height: 14px; background: rgba(12,10,14,.72); color: #fff; }
 .charHead { justify-content: space-between; margin: 10px 0 4px; }
-#charAll.off { opacity: .45; }
+#charAll.off, #costBody.off { opacity: .45; }
 #char2 { margin-top: 10px; padding-top: 2px; border-top: 1px solid var(--line); }
 #charAdd { margin-top: 10px; }
 #charHint { margin-top: 8px; }
 #charMap { display: block; margin: 0 auto; border-radius: 10px; cursor: grab; touch-action: none; }
-#charDesc, #charDesc2 { width: 100%; font-size: 12.5px; }
+#charDesc, #charDesc2, #costDesc { width: 100%; font-size: 12.5px; }
 .charChip { display: inline-flex; align-items: center; gap: 5px; }
 .charChip img { width: 18px; height: 18px; border-radius: 5px; object-fit: cover; }
 #control button:disabled { opacity: .35; }
+#costCrops img { object-position: top; }
 .finChip { color: var(--brand-2); }
 #finDlg { z-index: 40; } #finDlg .line { align-items: center; } #finDlg .k { min-width: 84px; }
 #vBefore { touch-action: none; user-select: none; }
