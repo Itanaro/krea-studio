@@ -7,9 +7,9 @@
 В конце общий тон и цвет возвращаются от черновика (узел Tone): меняются только детали."""
 import math
 
-# sigma первого прохода, подобрано на 4090 (22.12.2026): с 0.35 у 1K меняется цвет глаз, с 0.5 на коже лезут точки и меняются узоры
-STRENGTH = {"soft": 0.2, "mid": 0.3, "bold": 0.45}
-SECOND = 0.8        # проход в 4K (куски) слабее: картинка 2K уже подробная, иначе лезут веснушки и лишние украшения
+# sigma, подобрано на 4090 и по оценке Алисы (22.12.2026). Черновик 1K в 2K любит посильнее: мелкое лицо выправляется.
+# 4K (куски): картинка уже подробная, с 0.4 на платье вырастают лишние подвески и бусины
+STRENGTH = {"soft": (0.2, 0.18), "mid": (0.3, 0.25), "bold": (0.5, 0.32)}
 STEPS = 5
 TILE_PX = 1664 * 2176    # площадь куска (чуть больше кадра 2K)
 OVERLAP = 192            # минимальный нахлёст кусков, пикселей
@@ -140,7 +140,7 @@ def add_passes(g, model, pos, neg, vae, image, passes, sigma, seed, cfg, sigmas,
     g["84"] = {"class_type": "KSamplerSelect", "inputs": {"sampler_name": "euler"}}
     for i, (w, h, tiled) in enumerate(passes):
         n = lambda k: str(800 + i * 10 + k)
-        s = sigma * (SECOND if tiled else 1)
+        s = sigma[1 if tiled else 0]
         g[n(0)] = {"class_type": "ImageScale", "inputs": {"image": image, "upscale_method": "lanczos", "width": w, "height": h, "crop": "disabled"}}
         m = model
         if tiled:
