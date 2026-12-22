@@ -234,11 +234,12 @@ def draw_graph(o, seed, prefix):
                 g["37"] = {"class_type": "ImageScaleToTotalPixels", "inputs": {"image": ["36", 0], "upscale_method": "area", "megapixels": CHAR.REF_MP, "resolution_steps": 16}}
                 who.update(image2=["37", 0], own1=own[0], own2=own[1], points=json.dumps(char["points"]), apart=CAST.APART)
             g["25"] = {"class_type": "KreaStudioCastText", "inputs": dict(who, text=text)}
-            g["26"] = {"class_type": "KreaStudioCastText", "inputs": dict(who, text=neg, **({"own1": neg, "own2": neg} if duo else {}))}
+            if float(o["cfg"]) != 1:   # при CFG 1 негатив не считается вовсе
+                g["26"] = {"class_type": "KreaStudioCastText", "inputs": dict(who, text=neg, **({"own1": neg, "own2": neg} if duo else {}))}
         for a, b, t in () if CAST else (("5", "25", text), ("6", "26", neg)):
             g[a] = {"class_type": "TextEncodeKrea2OstrisEdit", "inputs": {"clip": ["2", 0], "prompt": t, "vae": ["3", 0], "image1": ["35", 0]}}
             g[b] = {"class_type": "FluxKontextMultiReferenceLatentMethod", "inputs": {"conditioning": [a, 0], "reference_latents_method": "index_timestep_zero"}}
-        pos, ng = ["25", 0], ["26", 0]
+        pos, ng = ["25", 0], ["26" if "26" in g else "25", 0]
     else:
         g["5"] = {"class_type": "CLIPTextEncode", "inputs": {"clip": ["2", 0], "text": text}}
         g["6"] = {"class_type": "CLIPTextEncode", "inputs": {"clip": ["2", 0], "text": neg}}

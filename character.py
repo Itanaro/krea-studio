@@ -124,7 +124,7 @@ def _open(path):
 def heads(path):
     """Середины лиц на рефе позы, в долях картинки: [[x, y], …], крупные первыми."""
     im = _open(path)
-    return [[(f[0] + f[2] / 2) / im.width, (f[1] + f[3] / 2) / im.height] for f in _detect(im)]
+    return [[float((f[0] + f[2] / 2) / im.width), float((f[1] + f[3] / 2) / im.height)] for f in _detect(im)]
 
 
 def crops(path, input_dir):
