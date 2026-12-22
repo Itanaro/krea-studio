@@ -225,7 +225,7 @@ input[type=range]::-moz-range-thumb { width: 16px; height: 16px; border-radius: 
 .tabs { display: flex; gap: 16px; }
 .tabs button { color: var(--ink-3); font-weight: 600; padding: 4px 0; white-space: nowrap; } .tabs button:hover { color: var(--ink); }
 .tabs button.on { color: var(--ink); box-shadow: 0 2px var(--brand); }
-.prompt > textarea { min-height: 76px; font-size: 15.5px; line-height: 1.5; background: transparent; border: 0; padding: 8px 0; }
+.prompt > textarea { min-height: 82px; max-height: 34vh; field-sizing: content; margin-bottom: 10px; font-size: 15.5px; line-height: 1.5; background: transparent; border: 0; padding: 8px 0; }
 .cmp { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 4px 0 12px; }
 .cmp select { width: 175px; } .cmp input { width: 170px; }
 .cmpLoras { display: flex; gap: 6px; flex-wrap: wrap; } .cmpLoras .slot { display: flex; align-items: center; gap: 2px; }
