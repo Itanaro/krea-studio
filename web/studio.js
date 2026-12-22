@@ -448,7 +448,7 @@ function chipsFor(m) {
   return c;
 }
 function makeGroup(m, fresh) {
-  const g = el('div', 'group');
+  const g = el('div', 'group'); g.dataset.group = m.group || '';
   const head = el('div', 'ghead');
   const left = el('div');
   left.appendChild(el('div', 'gprompt', m.prompt || ''));
@@ -544,6 +544,19 @@ function addSheetBtn(g) {
   };
   g.querySelector('.gbtns').prepend(b);
 }
+/** реф позы из настроек готовой картинки; размер узнаём, когда картинка откроется */
+function refFrom(name) {
+  if (!name) return null;
+  if (S.ref && S.ref.name === name) return S.ref;
+  const r = { name, w: 0, h: 0, url: viewUrl({ filename: name.split('/').pop(), subfolder: name.split('/').slice(0, -1).join('/'), type: 'input' }) };
+  imgSize(r.url).then(([w, h]) => {
+    if (S.ref !== r) return;
+    if (!w) { S.ref = null; toast('Рефа позы этой картинки уже нет на диске', 6000); }
+    else { r.w = w; r.h = h; }
+    renderRef(); saveSoon();
+  });
+  return r;
+}
 function takeSettings(m) {
   if (m.prompt) $('prompt').value = m.prompt;
   if (m.model) S.model = m.model;
@@ -552,12 +565,14 @@ function takeSettings(m) {
   if (m.quality) { S.quality = m.quality; segSet('quality', m.quality); }
   if (m.control) S.control = m.control;
   if (m.strength != null) S.strength = m.strength;
+  const hadRef = !!S.ref && !m.ref;
+  S.ref = refFrom(m.ref);   // раньше слотов: «Персонаж» смотрит, те же ли это лица
   if (m.palette) Object.assign(S.pal, JSON.parse(JSON.stringify(m.palette))); else S.pal.on = false;
   S.haze = HAZE.from(m.haze); S.light = m.light || ''; LIGHTS.show(S.light); S.shot = m.shot || ''; segSet('shot', S.shot); CHARACTER.show(CHARACTER.from(m.char)); COSTUME.show(COSTUME.from(m.cost)); SKETCH.show(SKETCH.from(m.sketch));
   PALETTE.show(S.pal); HAZE.show(S.haze);
   S.preset = '';
   fillModels(); renderLoras(); fillPresets(); renderRef(); saveSoon();
-  toast('Настройки взяты' + (m.seed ? ' (сид ' + m.seed + ' — впиши, если нужен тот же)' : ''));
+  toast('Настройки взяты' + (m.seed ? ' (сид ' + m.seed + ' — впиши, если нужен тот же)' : '') + (hadRef ? '. Реф позы убрала: эта картинка нарисована без него' : ''));
 }
 
 /* --- довести до 2K с дорисовкой деталей (finish.py). 4K сервер умеет, в окне его нет: работаем в 2K --- */
@@ -690,6 +705,21 @@ async function libSaveCurrent() {
 
 /* --- история с диска --- */
 let HIST = [], histShown = 0;
+// черновики из ящика (Claude) рисуются не из окна: когда такой заказ ушёл из очереди, показываем его сверху
+const foreign = new Set();
+async function pullForeign() {
+  let list; try { list = await api('/krea/api/gallery?limit=40'); } catch (e) { return; }
+  const key = i => i.subfolder + '/' + i.filename;
+  const have = new Set([...document.querySelectorAll('.cell')].filter(c => c._im).map(c => key(c._im)));
+  for (const g of HIST) for (const i of g) have.add(key(i));
+  for (const it of list.reverse()) {   // старые первыми: свежая пачка окажется выше
+    const m = it.meta || {};
+    if (!m.from || have.has(key(it))) continue;
+    let g = [...document.querySelectorAll('.group')].find(x => x.dataset.group && x.dataset.group === m.group);
+    if (!g) { g = makeGroup(m, true); $('results').prepend(g); }
+    const c = el('div', 'cell'); g.querySelector('.grid').appendChild(c); fillCell(c, it, m);
+  }
+}
 async function loadGallery() {
   try {
     const list = await api('/krea/api/gallery?limit=400');
@@ -730,15 +760,19 @@ async function pollQueue(force) {
   const items = [...(q.queue_running || []).map(x => [x, true]), ...(q.queue_pending || []).sort((a, b) => a[0] - b[0]).map(x => [x, false])];
   const box = $('qList'); box.innerHTML = '';
   $('qStrip').hidden = items.length === 0;
+  const now = new Set(items.map(([it]) => it[1])), gone = [...foreign].filter(id => !now.has(id));
+  gone.forEach(id => foreign.delete(id));
+  if (gone.length) pullForeign();
   $('qTitle').textContent = `Очередь · ${items.length}`;
   running = null;
   for (const [it, run] of items) {
     const pid = it[1], ex = it[3] || {}, tag = ex.krea_studio || {};
     if (run) running = pid;
+    if (tag.from) foreign.add(pid);
     const d = el('div', 'qi' + (run ? ' run' : ''));
     const title = tag.kind === 'describe' ? 'Промпт по картинке' : (tag.prompt || (ex.client_id || '').includes('krea-studio') ? (tag.prompt || 'рисунок') : 'заказ из ящика (Claude)');
     d.appendChild(el('div', 't', title));
-    const sub = tag.total ? `${(tag.index || 0) + 1} из ${tag.total}${tag.label ? ' · ' + tag.label : ''}` : '';
+    const sub = (tag.from ? '✉ Claude · ' : '') + (tag.total ? `${(tag.index || 0) + 1} из ${tag.total}${tag.label ? ' · ' + tag.label : ''}` : '');
     d.appendChild(el('div', 's', (run ? 'рисует' : 'ждёт') + (sub ? ' · ' + sub : '')));
     if (run) {
       const m = el('div', 'meter'), b = el('i'); m.appendChild(b); d.appendChild(m);
@@ -935,7 +969,7 @@ async function init() {
   if (!INFO.has_describe) { $('describeRef').hidden = $('describeAny').hidden = true; }
   pollGpu(); setInterval(pollGpu, 1500);
   pollQueue(); setInterval(pollQueue, 2500);
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) { pollGpu(); pollQueue(true); } });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { pollGpu(); pollQueue(true); pullForeign(); } });
   fp8Poll();
   connectWs(); loadGallery();
   if (INFO.version) $('verTxt').textContent = 'Версия студии ' + INFO.version.version;
