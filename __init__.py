@@ -166,8 +166,7 @@ def draw_graph(o, seed, prefix):
     char = o.get("char") if CHAR else None
     if char and ref:   # картинку героя и скелет одним проходом не подать: с персонажем позу держит глубина
         control = "depth"
-    # рисунок линиями ведёт лора (sketch.py); место рефа одно, поэтому с персонажем и скелетом — без неё
-    lines = bool(sk and sk["kind"] == "lines" and sk.get("lora", 1) and is_turbo(model) and not char and not (ref and control != "depth"))
+    lines = bool(sk and sk["kind"] == "lines" and sk.get("lora", 1) and is_turbo(model))   # рисунок линиями ведёт лора (sketch.py)
     big = lines and fw * fh > 1.1e6   # реф линий больше 1 Мп узел ужимает, и он съезжает: сначала 1K, потом дорисовка в 2K
     if big:
         o = dict(o, w=fw // 2, h=fh // 2)
@@ -179,7 +178,7 @@ def draw_graph(o, seed, prefix):
         "3": {"class_type": "VAELoader", "inputs": {"vae_name": VAE}},
         "7": {"class_type": "EmptyLatentImage", "inputs": {"width": o["w"], "height": o["h"], "batch_size": 1}},
     }
-    m = ["1", 0]
+    m = m_lines = ["1", 0]
     if ref:
         g["20"] = {"class_type": "LoadImage", "inputs": {"image": ref}}
     if use_pose:
@@ -195,6 +194,9 @@ def draw_graph(o, seed, prefix):
         nid = str(400 + i)
         g[nid] = {"class_type": "LoraLoaderModelOnly", "inputs": {"model": m, "lora_name": l["name"], "strength_model": float(l.get("weight", 1.0))}}
         m = [nid, 0]
+        if lines and (char or use_pose):   # место рефа одно: первые шаги его занимают линии, потом — герой или скелет
+            g[str(450 + i)] = {"class_type": "LoraLoaderModelOnly", "inputs": dict(g[nid]["inputs"], model=m_lines)}
+            m_lines = [str(450 + i), 0]
     m_plain = m
     if use_depth:
         g["50"] = {"class_type": "DepthAnythingV2Preprocessor", "inputs": {"image": ["20", 0], "ckpt_name": "depth_anything_v2_vitl.pth", "resolution": 1024}}
@@ -257,12 +259,13 @@ def draw_graph(o, seed, prefix):
     if lines:
         # первые шаги ведёт лора линий, дальше та же модель без неё
         g["80"] = {"class_type": "LoadImage", "inputs": {"image": SKETCH.save(folder_paths.get_input_directory(), sk, o["w"], o["h"], "ref")}}
-        g["81"] = {"class_type": "Krea2OstrisEditModelPatch", "inputs": {"model": m, "kv_cache": True}}
+        g["81"] = {"class_type": "Krea2OstrisEditModelPatch", "inputs": {"model": m_lines if char or use_pose else m, "kv_cache": True}}
         g["82"] = {"class_type": "LoraLoaderModelOnly", "inputs": {"model": ["81", 0], "lora_name": SKETCH.LORA, "strength_model": float(sk.get("lora", 1))}}
         for a, b, t in (("83", "85", text), ("84", "86", neg)):
             g[a] = {"class_type": "TextEncodeKrea2OstrisEdit", "inputs": {"clip": ["2", 0], "prompt": t, "vae": ["3", 0], "image1": ["80", 0]}}
             g[b] = {"class_type": "FluxKontextMultiReferenceLatentMethod", "inputs": {"conditioning": [a, 0], "reference_latents_method": "index_timestep_zero"}}
-        k, n = SKETCH.lead(sk, int(o["steps"])), int(o["steps"])
+        n = int(o["steps"])
+        k = min(SKETCH.lead(sk, n), max(1, n // 2) if char or use_pose else n)
         g["8"]["inputs"].update(model=["82", 0], positive=["85", 0], negative=["86", 0])
         if k < n:
             g["87"] = {"class_type": "SplitSigmas", "inputs": {"sigmas": ["62", 0], "step": k}}
