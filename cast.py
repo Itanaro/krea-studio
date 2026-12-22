@@ -415,22 +415,17 @@ if READY:
             return (out,)
 
     class CastSide:
-        """Узел: описывалка (Qwen3-VL самой Креи) смотрит, мужчина слева или женщина; если наоборот — отражаем черновик."""
+        """Узел: описывалка (Qwen3-VL самой Креи) сказала, кто слева и кто справа; если наоборот — отражаем черновик.
+        Спрашивают обычные узлы TextGenerate: два ответа подряд внутри одного узла роняют ComfyUI (память кодировщика чистится между узлами)."""
         CATEGORY, FUNCTION, RETURN_TYPES = "krea_studio", "run", ("IMAGE",)
 
         @classmethod
         def INPUT_TYPES(cls):
-            return {"required": {"clip": ("CLIP",), "image": ("IMAGE",), "left": (["man", "woman"],)}}
+            t = ("STRING", {"forceInput": True})
+            return {"required": {"image": ("IMAGE",), "left": (["man", "woman"],), "says_left": t, "says_right": t}}
 
-        def run(self, clip, image, left):
-            says = []
-            try:
-                for s in ("left", "right"):
-                    t = clip.tokenize(SIDE_ASK.format(s), image=image, min_length=1, thinking=False)
-                    says.append(clip.decode(clip.generate(t, do_sample=False, max_length=8)))
-            except Exception as e:
-                print("[krea-studio] двое: не вышло посмотреть, кто где:", e)
-                return (image,)
+        def run(self, image, left, says_left, says_right):
+            says = [says_left, says_right]
             flip = mirrored(left, says)
             print(f"[krea-studio] двое: слева нужен {left}, на черновике {[t.strip()[:12] for t in says]}{' — отражаю' if flip else ''}")
             return (torch.flip(image, dims=[2]) if flip else image,)

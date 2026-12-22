@@ -351,7 +351,9 @@ def draw_graph(o, seed, prefix):
         g["94"] = {"class_type": "VAEDecode", "inputs": {"samples": ["93", 0], "vae": ["3", 0]}}
     seen = ["9", 0]
     if left:
-        g["102"] = {"class_type": "KreaStudioCastSide", "inputs": {"clip": ["2", 0], "image": seen, "left": left}}
+        for n, side in (("110", "left"), ("111", "right")):
+            g[n] = {"class_type": "TextGenerate", "inputs": {"clip": ["2", 0], "prompt": CAST.SIDE_ASK.format(side), "image": seen, "max_length": 8, "sampling_mode": "off"}}
+        g["102"] = {"class_type": "KreaStudioCastSide", "inputs": {"image": seen, "left": left, "says_left": ["110", 0], "says_right": ["111", 0]}}
         seen = ["102", 0]
     if left and not zoom:
         if o["w"] != fw:
