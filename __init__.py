@@ -29,6 +29,11 @@ try:
 except Exception:   # на всякий случай — студия работает и без быстрой копии
     FP8 = None
 
+try:
+    from . import palette as PAL
+except Exception:
+    PAL = None
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 WEB = os.path.join(HERE, "web")
 # D:\ComfyUI  (base_path = D:\ComfyUI\ComfyUI_windows_portable\ComfyUI)
@@ -166,24 +171,40 @@ def draw_graph(o, seed, prefix):
         g["53"] = {"class_type": "Krea2ControlApply", "inputs": {"model": ["51", 0], "control_latent": ["52", 0]}}
         m = ["53", 0]
     neg = o.get("negative") or NEG
+    pal, haze = (o.get("palette"), o.get("haze")) if PAL else (None, None)
+    if not is_turbo(model):   # RAW (52 шага) карту не «переваривает»: остаётся цветной туман. Там — только фраза
+        pal = dict(pal, map=False, strength=max(0.3, pal["strength"])) if pal else None
+        haze = dict(haze, map=False) if haze else None
+    text = PAL.compose(o["prompt"], pal, haze, o.get("light")) if PAL else o["prompt"]
     if use_pose:
         g["21"] = {"class_type": "DWPreprocessor", "inputs": {
             "image": ["20", 0], "detect_hand": "enable", "detect_body": "enable", "detect_face": "enable",
             "resolution": 1024, "bbox_detector": "yolox_l.onnx",
             "pose_estimator": "dw-ll_ucoco_384_bs5.torchscript.pt", "scale_stick_for_xinsr_cn": "disable"}}
         g["22"] = {"class_type": "FluxKontextImageScale", "inputs": {"image": ["21", 0]}}
-        g["5"] = {"class_type": "TextEncodeKrea2OstrisEdit", "inputs": {"clip": ["2", 0], "prompt": o["prompt"], "vae": ["3", 0], "image1": ["22", 0]}}
+        g["5"] = {"class_type": "TextEncodeKrea2OstrisEdit", "inputs": {"clip": ["2", 0], "prompt": text, "vae": ["3", 0], "image1": ["22", 0]}}
         g["6"] = {"class_type": "TextEncodeKrea2OstrisEdit", "inputs": {"clip": ["2", 0], "prompt": neg, "vae": ["3", 0], "image1": ["22", 0]}}
         g["25"] = {"class_type": "FluxKontextMultiReferenceLatentMethod", "inputs": {"conditioning": ["5", 0], "reference_latents_method": "index_timestep_zero"}}
         g["26"] = {"class_type": "FluxKontextMultiReferenceLatentMethod", "inputs": {"conditioning": ["6", 0], "reference_latents_method": "index_timestep_zero"}}
         pos, ng = ["25", 0], ["26", 0]
     else:
-        g["5"] = {"class_type": "CLIPTextEncode", "inputs": {"clip": ["2", 0], "text": o["prompt"]}}
+        g["5"] = {"class_type": "CLIPTextEncode", "inputs": {"clip": ["2", 0], "text": text}}
         g["6"] = {"class_type": "CLIPTextEncode", "inputs": {"clip": ["2", 0], "text": neg}}
         pos, ng = ["5", 0], ["6", 0]
     g["8"] = {"class_type": "KSampler", "inputs": {
         "model": m, "positive": pos, "negative": ng, "latent_image": ["7", 0], "seed": seed,
         "steps": int(o["steps"]), "cfg": float(o["cfg"]), "sampler_name": "euler", "scheduler": "simple", "denoise": 1.0}}
+    pal_m, haze_m = (x if x and x.get("map", True) else None for x in (pal, haze))
+    if pal_m or haze_m:
+        # палитра и дымка: начинаем с шума, сквозь который просвечивает карта цвета (см. palette.py)
+        name = PAL.save_map(pal_m, o["w"], o["h"], seed, folder_paths.get_input_directory(), haze_m)
+        g["60"] = {"class_type": "LoadImage", "inputs": {"image": name}}
+        g["61"] = {"class_type": "VAEEncode", "inputs": {"pixels": ["60", 0], "vae": ["3", 0]}}
+        g["62"] = {"class_type": "ManualSigmas", "inputs": {"sigmas": PAL.sigmas(PAL.sigma0(pal_m, haze_m), int(o["steps"]))}}
+        g["63"] = {"class_type": "KSamplerSelect", "inputs": {"sampler_name": "euler"}}
+        g["8"] = {"class_type": "SamplerCustom", "inputs": {
+            "model": m, "add_noise": True, "noise_seed": seed, "cfg": float(o["cfg"]), "positive": pos, "negative": ng,
+            "sampler": ["63", 0], "sigmas": ["62", 0], "latent_image": ["61", 0]}}
     g["9"] = {"class_type": "VAEDecode", "inputs": {"samples": ["8", 0], "vae": ["3", 0]}}
     g["10"] = {"class_type": "SaveImage", "inputs": {"images": ["9", 0], "filename_prefix": prefix}}
     return g
@@ -596,7 +617,7 @@ async def _trash(request):
 async def _queue(request):
     """{kind: draw|describe, client_id, ...}
     draw: model, loras, prompt, format, quality(1k|2k), count, seed(None=случайный), steps, cfg,
-          ref, control, strength, compare {lora, weights[]} — сравнение лоры по весам (один сид).
+          ref, control, strength, palette, haze и light {см. palette.py}, compare {lora, weights[]} — сравнение лоры по весам (один сид).
     describe: image."""
     o = await request.json()
     cid = o.get("client_id") or "krea-studio"
@@ -624,6 +645,8 @@ async def _queue(request):
     w, h, fmt = size_for(o.get("format") or "3:4", o.get("quality") or "2k", _ref_size(ref) if ref else None)
     d_steps, d_cfg = model_defaults(model, bool(ref))
     base = dict(o, prompt=prompt, w=w, h=h, format=fmt,
+                palette=PAL.clean(o.get("palette")) if PAL else None, light=o.get("light") if PAL and o.get("light") in PAL.LIGHTS else None,
+                haze=PAL.clean_haze(o.get("haze")) if PAL else None,
                 steps=int(o.get("steps") or d_steps), cfg=float(o.get("cfg") or d_cfg))
     day = datetime.datetime.now().strftime("%Y-%m-%d")
     group = uuid.uuid4().hex[:8]
@@ -664,7 +687,7 @@ async def _queue(request):
     for i, (st, sd, label) in enumerate(jobs):
         seeds.append(sd)
         meta = {k: st.get(k) for k in ("prompt", "model", "loras", "format", "quality", "w", "h", "steps", "cfg",
-                                        "ref", "control", "strength", "preset")}
+                                        "ref", "control", "strength", "preset", "palette", "haze", "light")}
         meta.update(seed=sd, group=group, index=i, label=label, compare=bool(label), cols=cols or None)
         tag = {"kind": "draw", "group": group, "index": i, "total": len(jobs), "label": label,
                "prompt": st["prompt"][:120], "seed": sd}
