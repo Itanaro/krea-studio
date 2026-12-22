@@ -246,6 +246,8 @@ def draw_graph(o, seed, prefix):
         if cost:
             text = COST.compose(text, cost)
     tail = PAL.compose("", pal, haze, o.get("light")) if PAL else ""
+    if sk and sk["kind"] == "color":   # плоские пятна тянут к мультяшной заливке
+        tail += SKETCH.finish_words(o["prompt"])
     text = SHOT.frame(text, shot, tail) if shot else text + tail
     if use_pose:
         g["21"] = {"class_type": "DWPreprocessor", "inputs": {
@@ -290,7 +292,7 @@ def draw_graph(o, seed, prefix):
         pos, ng = ["5", 0], ["6", 0]
     if sk and not lines:   # начинаем с самого наброска, от палитры и дымки остаются слова
         base = PAL.paint(pal, o["w"], o["h"], seed, haze) if sk["kind"] == "lines" and (pal or haze) else None
-        start = (SKETCH.save(folder_paths.get_input_directory(), sk, o["w"], o["h"], "start", base), SKETCH.sigma(sk))
+        start = (SKETCH.save(folder_paths.get_input_directory(), sk, o["w"], o["h"], "start", base), SKETCH.sigma(sk, bool(char or cost)))
     else:
         pal_m, haze_m = (x if x and x.get("map", True) else None for x in (pal, haze))
         # палитра и дымка: начинаем с шума, сквозь который просвечивает карта цвета (см. palette.py)
@@ -312,11 +314,10 @@ def draw_graph(o, seed, prefix):
         g["80"] = {"class_type": "LoadImage", "inputs": {"image": SKETCH.save(folder_paths.get_input_directory(), sk, o["w"], o["h"], "ref")}}
         g["81"] = {"class_type": "Krea2OstrisEditModelPatch", "inputs": {"model": m_lines if apart else m_plain, "kv_cache": True}}
         g["82"] = {"class_type": "LoraLoaderModelOnly", "inputs": {"model": ["81", 0], "lora_name": SKETCH.LORA, "strength_model": float(sk.get("lora", 1))}}
+        # пока ведут линии, внешность не описываем: от «the main character is…» Krea берёт героиню крупнее, чем на наброске
         said = text
-        if duo:   # пока ведут линии, раздельных описаний нет: называем обоих сразу
-            said = f"{text} {char['desc']}. {char['two']['desc']}."
-        elif cost:   # волшебная фраза костюма без его лоры ни к чему
-            said = COST.compose(CHAR.compose(o["prompt"], char) if char else o["prompt"], cost, lora=False) + tail
+        if (char or cost) and not duo:
+            said = (COST.compose(o["prompt"], cost, lora=False) if cost else o["prompt"]) + tail
         for a, b, t in (("83", "85", said), ("84", "86", neg)):
             g[a] = {"class_type": "TextEncodeKrea2OstrisEdit", "inputs": {"clip": ["2", 0], "prompt": t, "vae": ["3", 0], "image1": ["80", 0]}}
             g[b] = {"class_type": "FluxKontextMultiReferenceLatentMethod", "inputs": {"conditioning": [a, 0], "reference_latents_method": "index_timestep_zero"}}

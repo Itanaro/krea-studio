@@ -13,7 +13,7 @@
 
 sketch = {"name": файл во входной папке, "kind": "auto"|"lines"|"color", "free": 0..1}   — насколько далеко можно уйти
 """
-import hashlib, os, time
+import hashlib, os, re, time
 
 LORA = "krea2_lineart_coarse_edit_v1.safetensors"
 LORA_URL = "https://huggingface.co/Cierpliwy/krea2_lineart_edit/resolve/main/" + LORA
@@ -137,11 +137,12 @@ def save(input_dir, sk, w, h, role, base=None):
     return SUB + "/" + fn
 
 
-def sigma(sk):
+def sigma(sk, slots=False):
     """Сколько шума на старте. Проверено на 4090: ниже 0.75 остаётся плоский покрас наброска, на 0.95 — только раскладка."""
     if sk.get("sigma") is not None:
         return min(1.0, max(0.3, float(sk["sigma"])))
-    return 0.75 + 0.2 * sk["free"]
+    # лоры героя и костюма рисуют слабее: плоский фон наброска так и оставался бы заливкой, поэтому шума больше
+    return min(0.96, 0.75 + 0.2 * sk["free"] + (0.07 if slots else 0))
 
 
 def lead(sk, steps):
@@ -149,3 +150,10 @@ def lead(sk, steps):
     e = sk.get("end")
     e = float(e) if e is not None else 0.62 * (1 - 0.8 * sk["free"])
     return min(steps, max(1, round(steps * e)))
+
+
+def finish_words(prompt):
+    """Хвост промпта для цветного наброска: без него плоские пятна дают мультяшную картинку. Просили такой стиль — не мешаем."""
+    if re.search(r"\b(anime|manga|cartoon|toon|cel[- ]?shad|flat (colou?rs?|style|shading|illustration)|vector|pixel art|disney|chibi|comic|line ?art|watercolou?r)", prompt, re.I):
+        return ""
+    return " A finished, richly detailed painting with realistic light, soft shading and textures."

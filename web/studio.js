@@ -337,7 +337,9 @@ function orderBody(extra = {}) {
     palette: PALETTE.order(S.pal), haze: HAZE.order(S.haze), light: S.light || null, shot: S.shot || null, char: CHARACTER.order(), cost: COSTUME.order(), sketch: SKETCH.order(),
   };
   if (S.mode === 'compare') b.compare = { loras: S.cmp.loras.filter(Boolean), weights: cmpWeights(), seeds: S.cmp.seeds };
-  return Object.assign(b, extra);
+  Object.assign(b, extra);
+  if (b.ref && (b.char || b.cost)) b.control = 'depth';   // со слотами героя и костюма позу держит только глубина
+  return b;
 }
 async function submit(body) {
   if (!body.prompt.trim()) { toast('Напиши промпт — или опиши картинку кнопкой ✦'); $('prompt').focus(); return; }
