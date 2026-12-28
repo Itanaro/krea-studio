@@ -186,6 +186,8 @@ input[type=range]::-moz-range-thumb { width: 16px; height: 16px; border-radius: 
 #palCard.over { background: var(--brand-soft); border-radius: 10px; }
 
 .ltGrid { display: grid; align-items: start; grid-template-columns: repeat(4, 1fr); gap: 10px 8px; }
+.ltGrid h4 { grid-column: 1 / -1; margin: 8px 0 0; font-size: 12.5px; font-weight: 600; color: var(--ink-3); }
+.ltGrid h4:first-child { margin-top: 0; }
 .ltGrid button { color: var(--ink-2); font-size: 12px; line-height: 1.25; min-width: 0; }
 .ltGrid i, .ltMini { display: block; aspect-ratio: 1; border-radius: 9px; background: var(--card-2) url(/krea/static/lights.jpg) no-repeat; }
 .ltGrid i { margin-bottom: 5px; } .ltMini { width: 26px; border-radius: 6px; flex: none; }
