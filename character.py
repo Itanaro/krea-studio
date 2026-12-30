@@ -5,7 +5,7 @@
 сама тянет к типажу модели. Поэтому к ней всегда идёт описание лица словами: его пишет Qwen3-VL по вырезанному лицу.
 Реф — чистый кроп «лицо и плечи»: с большой картинки в кадр переезжает и лишнее (одежда, руки, фон).
 Лицо ищет YuNet (faces/*.onnx, MIT). Нет cv2 или лицо не нашлось — берём картинку целиком."""
-import hashlib, os, threading, time
+import hashlib, os, re, threading, time
 
 REID = "krea2_reid_rank32.safetensors"
 REID_URL = "https://huggingface.co/yijunwang2/krea2-reid/resolve/main/" + REID
@@ -21,7 +21,7 @@ YUNET = os.path.join(HERE, "faces", "face_detection_yunet_2023mar_int8.onnx")
 # а начало ответа («A») уже вписано за модель. Примеры народностей не давать — тянет к первому из списка.
 FACE_ASK = ("This is a drawn character. Write the character's appearance in one plain sentence, in this order: ethnicity, "
             "woman or man and approximate age, skin tone, eye color and eye shape, face shape, nose, lips, hair color, length and style, "
-            "hair ornaments. Skip clothing, neck jewelry, pose, emotion, light and background.")
+            "hair ornaments. If the hair is red, say which red: ginger orange, copper or burgundy wine-red. Skip clothing, neck jewelry, pose, emotion, light and background.")
 
 
 def _pic(o, input_dir):
@@ -50,6 +50,15 @@ def clean(o, input_dir):
         res["points"] = clean_points(o.get("points"))
         res["duo"] = "close" if o.get("duo") == "close" else "free"
     return res
+
+
+def shade(desc):
+    """Бордовые волосы. Описывалка пишет «crimson hair», а Krea понимает это как рыжие; «raspberry» — тоже (пробы 30.12).
+    Слова, которые она рисует бордовыми, проверены на Скай."""
+    if "cool pink tint" in desc:
+        return desc
+    return re.sub(r"\b(?:deep |dark |rich |vivid |vibrant )*(?:crimson|burgundy|maroon|raspberry|ruby|magenta|wine|scarlet)(?:[- ]red)?"
+                  r"(?: wine-red)?((?:,? (?:long|short|thick|wavy|curly|straight|silky|glossy|shiny|loose|flowing|voluminous|colou?red|red|and))*,? hair)\b(?! ornament)", r"dark burgundy, wine-red\1 with a cool pink tint", desc, count=1, flags=re.I)
 
 
 def compose(prompt, char):

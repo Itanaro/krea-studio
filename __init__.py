@@ -160,6 +160,27 @@ def size_for(fmt, quality, ref_wh=None):
 
 
 # ------------------------------------------------------------------ графы
+def _shade(char):
+    """Герой с поправленным цветом волос (см. character.py, shade); сам заказ не меняем: в окне остаётся то, что написано."""
+    if not char:
+        return char
+    out = dict(char, desc=CHAR.shade(char.get("desc") or ""))
+    if char.get("two"):
+        out["two"] = dict(char["two"], desc=CHAR.shade(char["two"].get("desc") or ""))
+    return out
+
+
+def _costume_end(g, nid, end, n, k):
+    """Проход nid из n шагов: первые k ведёт лора костюма, остальные — модель без неё (end). Возвращает номер последнего узла."""
+    if k >= n:
+        return nid
+    a, cut, tail = g[nid]["inputs"], nid + "c", nid + "e"
+    g[cut] = {"class_type": "SplitSigmas", "inputs": {"sigmas": a["sigmas"], "step": k}}
+    g[tail] = {"class_type": "SamplerCustom", "inputs": dict(a, add_noise=False, sigmas=[cut, 1], latent_image=[nid, 0]) | end}
+    a["sigmas"] = [cut, 0]
+    return tail
+
+
 def draw_graph(o, seed, prefix):
     """o — настройки окна: model, loras[{name,weight,on}], prompt, w, h, steps, cfg,
     ref (имя во входной папке ComfyUI), control depth|pose|both, strength."""
@@ -173,7 +194,7 @@ def draw_graph(o, seed, prefix):
     fw, fh = o["w"], o["h"]
     if zoom and fw * fh > 1.6e6:   # крупный в 2K: первый проход — в половинном размере, второй — в полном
         o = dict(o, w=fw // 2, h=fh // 2)
-    char = o.get("char") if CHAR else None
+    char = _shade(o.get("char")) if CHAR else None
     cost = o.get("cost") if COST and CAST else None
     if (char or cost) and ref:   # картинку героя и скелет одним проходом не подать: с персонажем позу держит глубина
         control = "depth"
@@ -196,7 +217,7 @@ def draw_graph(o, seed, prefix):
         "3": {"class_type": "VAELoader", "inputs": {"vae_name": VAE}},
         "7": {"class_type": "EmptyLatentImage", "inputs": {"width": o["w"], "height": o["h"], "batch_size": 1}},
     }
-    m = m_lines = ["1", 0]
+    m = m_lines = m_end = ["1", 0]
     if ref:
         g["20"] = {"class_type": "LoadImage", "inputs": {"image": ref}}
     if use_pose:
@@ -215,6 +236,10 @@ def draw_graph(o, seed, prefix):
                    {"class_type": "Krea2OstrisEditModelPatch", "inputs": {"model": m, "kv_cache": True}})
         g["33"] = {"class_type": "LoraLoaderModelOnly", "inputs": {"model": ["32", 0], "lora_name": CHAR.REID, "strength_model": char["strength"]}}
         m = ["33", 0]
+        if cost:
+            g["42"] = {"class_type": "KreaStudioCastModel", "inputs": {"model": m_end, "joint": False}}
+            g["43"] = {"class_type": "LoraLoaderModelOnly", "inputs": dict(g["33"]["inputs"], model=["42", 0])}
+            m_end = ["43", 0]
     for i, l in enumerate(x for x in (o.get("loras") or []) if x.get("on", True) and x.get("name")):
         nid = str(400 + i)
         g[nid] = {"class_type": "LoraLoaderModelOnly", "inputs": {"model": m, "lora_name": l["name"], "strength_model": float(l.get("weight", 1.0))}}
@@ -222,6 +247,9 @@ def draw_graph(o, seed, prefix):
         if apart or left:   # место рефа одно: первые шаги его занимают линии, потом — герой, костюм или скелет
             g[str(450 + i)] = {"class_type": "LoraLoaderModelOnly", "inputs": dict(g[nid]["inputs"], model=m_lines)}
             m_lines = [str(450 + i), 0]
+        if cost:   # лора костюма уводит кадр в фотографию и гасит свет: она ведёт первые шаги, дальше рисует та же модель без неё
+            g[str(480 + i)] = {"class_type": "LoraLoaderModelOnly", "inputs": dict(g[nid]["inputs"], model=m_end)}
+            m_end = [str(480 + i), 0]
     m_plain = m
     if use_depth:
         g["50"] = {"class_type": "DepthAnythingV2Preprocessor", "inputs": {"image": ["20", 0], "ckpt_name": "depth_anything_v2_vitl.pth", "resolution": 1024}}
@@ -232,6 +260,10 @@ def draw_graph(o, seed, prefix):
             "batch_mode": "independent_images", "latent": ["7", 0]}}
         g["53"] = {"class_type": "Krea2ControlApply", "inputs": {"model": ["51", 0], "control_latent": ["52", 0]}}
         m = ["53", 0]
+        if cost:
+            g["54"] = {"class_type": "Krea2ControlLoRALoader", "inputs": dict(g["51"]["inputs"], model=m_end)}
+            g["55"] = {"class_type": "Krea2ControlApply", "inputs": {"model": ["54", 0], "control_latent": ["52", 0]}}
+            m_end = ["55", 0]
     neg = o.get("negative") or NEG
     pal, haze = (o.get("palette"), o.get("haze")) if PAL else (None, None)
     o = dict(o, prompt=STYLE.scene(o["prompt"], bool(PAL and (pal or o.get("light")))))
@@ -249,6 +281,14 @@ def draw_graph(o, seed, prefix):
     if sk and sk["kind"] == "color":   # плоские пятна тянут к мультяшной заливке
         tail += SKETCH.finish_words(o["prompt"])
     text = SHOT.frame(text, shot, tail) if shot else text + tail
+    end = {}   # чем заканчивать кадр с костюмом: слова те же, картинки костюма и волшебной фразы уже нет
+    if cost:
+        said_end = o["prompt"]
+        if duo:
+            said_end, own_end = CAST.texts(o["prompt"], [COST.wear(char["desc"], cost, lora=False), char["two"]["desc"]], char["points"])
+        else:
+            said_end = COST.compose(CHAR.compose(said_end, char) if char else said_end, cost, lora=False)
+        said_end = SHOT.frame(said_end, shot, tail) if shot else said_end + tail
     if use_pose:
         g["21"] = {"class_type": "DWPreprocessor", "inputs": {
             "image": ["20", 0], "detect_hand": "enable", "detect_body": "enable", "detect_face": "enable",
@@ -266,6 +306,9 @@ def draw_graph(o, seed, prefix):
         for n, t in (("25", text), ("26", neg)):
             g[n] = {"class_type": "KreaStudioCastText", "inputs": {"clip": ["2", 0], "vae": ["3", 0], "image1": ["40", 0], "text": t}}
         pos, ng = ["25", 0], ["26", 0]
+        g["45"] = {"class_type": "CLIPTextEncode", "inputs": {"clip": ["2", 0], "text": said_end}}
+        g["46"] = {"class_type": "CLIPTextEncode", "inputs": {"clip": ["2", 0], "text": neg}}
+        end = {"model": m_end, "positive": ["45", 0], "negative": ["46", 0]}
     elif char:
         g["34"] = {"class_type": "LoadImage", "inputs": {"image": char["name"]}}
         g["35"] = {"class_type": "ImageScaleToTotalPixels", "inputs": {"image": ["34", 0], "upscale_method": "area", "megapixels": CHAR.REF_MP, "resolution_steps": 16}}
@@ -280,6 +323,10 @@ def draw_graph(o, seed, prefix):
                 g["40"] = {"class_type": "ImageScaleToTotalPixels", "inputs": {"image": ["39", 0], "upscale_method": "area", "megapixels": COST.REF_MP, "resolution_steps": 16}}
                 who["wear1"] = ["40", 0]
             g["25"] = {"class_type": "KreaStudioCastText", "inputs": dict(who, text=text)}
+            if cost:
+                bare = {k: v for k, v in who.items() if k != "wear1"}
+                g["45"] = {"class_type": "KreaStudioCastText", "inputs": dict(bare, text=said_end, **({"own1": own_end[0], "own2": own_end[1]} if duo else {}))}
+                end = {"model": m_end, "positive": ["45", 0], "negative": ["45", 0]}
             if float(o["cfg"]) != 1:   # при CFG 1 негатив не считается вовсе
                 g["26"] = {"class_type": "KreaStudioCastText", "inputs": dict(who, text=neg, **({"own1": neg, "own2": neg} if duo else {}))}
         for a, b, t in () if CAST else (("5", "25", text), ("6", "26", neg)):
@@ -300,7 +347,7 @@ def draw_graph(o, seed, prefix):
     g["8"] = {"class_type": "KSampler", "inputs": {
         "model": m, "positive": pos, "negative": ng, "latent_image": ["7", 0], "seed": seed,
         "steps": int(o["steps"]), "cfg": float(o["cfg"]), "sampler_name": "euler", "scheduler": "simple", "denoise": 1.0}}
-    if start or lines:
+    if start or lines or end:
         if start:
             g["60"] = {"class_type": "LoadImage", "inputs": {"image": start[0]}}
             g["61"] = {"class_type": "VAEEncode", "inputs": {"pixels": ["60", 0], "vae": ["3", 0]}}
@@ -335,7 +382,11 @@ def draw_graph(o, seed, prefix):
         g["100"] = {"class_type": "CLIPTextEncode", "inputs": {"clip": ["2", 0], "text": said}}
         g["101"] = {"class_type": "CLIPTextEncode", "inputs": {"clip": ["2", 0], "text": neg}}
         g["8"]["inputs"].update(model=m_lines, positive=["100", 0], negative=["101", 0])
-    g["9"] = {"class_type": "VAEDecode", "inputs": {"samples": ["88" if "88" in g else "8", 0], "vae": ["3", 0]}}
+    n = int(o["steps"])
+    last = "88" if "88" in g else "8"
+    if end and not left:   # после линий костюму остаётся меньше шагов, но хотя бы половина из них — его
+        last = _costume_end(g, last, end, n - k, max(1, (n - k + 1) // 2)) if last == "88" else _costume_end(g, last, end, n, COST.lead(n))
+    g["9"] = {"class_type": "VAEDecode", "inputs": {"samples": [last, 0], "vae": ["3", 0]}}
     if big:
         g["90"] = {"class_type": "ImageScale", "inputs": {"image": ["9", 0], "upscale_method": "lanczos", "width": fw, "height": fh, "crop": "disabled"}}
         g["91"] = {"class_type": "VAEEncode", "inputs": {"pixels": ["90", 0], "vae": ["3", 0]}}
@@ -343,12 +394,13 @@ def draw_graph(o, seed, prefix):
         g["93"] = {"class_type": "SamplerCustom", "inputs": {
             "model": m_plain, "add_noise": True, "noise_seed": seed + 1, "cfg": float(o["cfg"]), "positive": pos, "negative": ng,
             "sampler": ["63", 0], "sigmas": ["92", 0], "latent_image": ["91", 0]}}
+        if end:   # одежда уже нарисована: дорисовка без лоры костюма
+            g["93"]["inputs"].update(end)
         g["94"] = {"class_type": "VAEDecode", "inputs": {"samples": ["93", 0], "vae": ["3", 0]}}
     seen = ["9", 0]
     if left:
-        for n, side in (("110", "left"), ("111", "right")):
-            g[n] = {"class_type": "TextGenerate", "inputs": {"clip": ["2", 0], "prompt": CAST.SIDE_ASK.format(side), "image": seen, "max_length": 8, "sampling_mode": "off"}}
-        g["102"] = {"class_type": "KreaStudioCastSide", "inputs": {"image": seen, "left": left, "says_left": ["110", 0], "says_right": ["111", 0]}}
+        g["110"] = {"class_type": "TextGenerate", "inputs": {"clip": ["2", 0], "prompt": CAST.SIDE_ASK, "image": seen, "max_length": 20, "sampling_mode": "off"}}
+        g["102"] = {"class_type": "KreaStudioCastSide", "inputs": {"image": seen, "left": left, "says": ["110", 0]}}
         seen = ["102", 0]
     if left and not zoom:
         if o["w"] != fw:
@@ -362,7 +414,12 @@ def draw_graph(o, seed, prefix):
         g["108"] = {"class_type": "SamplerCustom", "inputs": {
             "model": m, "add_noise": True, "noise_seed": seed + 1, "cfg": float(o["cfg"]), "positive": ["104", 0], "negative": ng,
             "sampler": ["107", 0], "sigmas": ["106", 0], "latent_image": ["105", 0]}}
-        g["109"] = {"class_type": "VAEDecode", "inputs": {"samples": ["108", 0], "vae": ["3", 0]}}
+        last = "108"
+        if end:
+            g["112"] = {"class_type": "KreaStudioCastSeat", "inputs": {"cond": end["positive"], "image": seen}}
+            n = max(4, round(int(o["steps"]) * sg))
+            last = _costume_end(g, last, dict(end, positive=["112", 0]), n, COST.lead(n))
+        g["109"] = {"class_type": "VAEDecode", "inputs": {"samples": [last, 0], "vae": ["3", 0]}}
     if zoom:
         # по пояс и ближе: вырезаем кадр от найденных лиц, увеличиваем и дорисовываем (см. shot.py)
         g["70"] = {"class_type": "KreaStudioShotCrop", "inputs": {"image": seen, "shot": shot}}
@@ -371,12 +428,18 @@ def draw_graph(o, seed, prefix):
         if duo:   # кадр сдвинулся: чья где половина — по лицам на вырезке
             g["78"] = {"class_type": "KreaStudioCastSeat", "inputs": {"cond": pos, "image": ["71", 0]}}
             pos = ["78", 0]
+            if end:
+                g["79"] = {"class_type": "KreaStudioCastSeat", "inputs": {"cond": end["positive"], "image": ["71", 0]}}
+                end = dict(end, positive=["79", 0])
         g["73"] = {"class_type": "ManualSigmas", "inputs": {"sigmas": PAL.sigmas(SHOT.ZOOM_SIGMA, max(4, round(int(o["steps"]) * 0.75)))}}
         g["74"] = {"class_type": "KSamplerSelect", "inputs": {"sampler_name": "euler"}}
         g["75"] = {"class_type": "SamplerCustom", "inputs": {
             "model": m, "add_noise": True, "noise_seed": seed + 1, "cfg": float(o["cfg"]), "positive": pos, "negative": ng,
             "sampler": ["74", 0], "sigmas": ["73", 0], "latent_image": ["72", 0]}}
-        g["76"] = {"class_type": "VAEDecode", "inputs": {"samples": ["75", 0], "vae": ["3", 0]}}
+        last = "75"
+        if end:   # платье на вырезке уже есть: лоре хватает одного шага, чтобы поправить крой
+            last = _costume_end(g, last, end, max(4, round(int(o["steps"]) * 0.75)), 1)
+        g["76"] = {"class_type": "VAEDecode", "inputs": {"samples": [last, 0], "vae": ["3", 0]}}
         g["77"] = {"class_type": "KreaStudioShotPick", "inputs": {"image": seen, "crop": ["70", 0], "always": bool(left) or o["w"] != fw, "refined": ["76", 0]}}
     g["10"] = {"class_type": "SaveImage", "inputs": {"images": ["94" if big else "77" if zoom else "109" if left else "9", 0], "filename_prefix": prefix}}
     return g
@@ -396,7 +459,7 @@ def finish_graph(o, image, passes, sigma, seed, prefix):
         m = [str(400 + i), 0]
     # слова плана («в рост», «крупный») не берём: 4K рисуется кусками, и в каждом куске появился бы свой человечек
     o = dict(o, prompt=STYLE.scene(o["prompt"], bool(o.get("palette") or o.get("light"))))
-    char = o.get("char")
+    char = _shade(o.get("char")) if CHAR else o.get("char")
     # двое героев: внешность уже на картинке, а одно описание на весь кадр сделало бы лица одинаковыми
     text = CHAR.compose(o["prompt"], char) if CHAR and char and not char.get("two") else o["prompt"]
     if COST and o.get("cost") and not (char and char.get("two")):

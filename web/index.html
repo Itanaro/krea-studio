@@ -85,14 +85,14 @@
   <section class="sec">
     <h2>В кадре</h2>
     <div class="slots" id="slots">
-      <button class="slot" data-p="char" title="Держать сходство с героем по картинке"><span class="ph"><svg class="i"><use href="#i-user-round"/></svg></span><span class="nm">Герой</span></button>
-      <button class="slot" data-p="cost" title="Надеть одежду с картинки"><span class="ph"><svg class="i"><use href="#i-shirt"/></svg></span><span class="nm">Костюм</span></button>
-      <button class="slot" data-p="ref" title="Повторить позу с картинки"><span class="ph"><svg class="i"><use href="#i-person-standing"/></svg></span><span class="nm">Поза</span></button>
-      <button class="slot" data-p="sk" title="Дорисовать твой скетч или фотобаш"><span class="ph"><svg class="i"><use href="#i-pencil-line"/></svg></span><span class="nm">Набросок</span></button>
+      <div class="slotW"><button class="slot" data-p="char" title="Держать сходство с героем по картинке"><span class="ph"><svg class="i"><use href="#i-user-round"/></svg></span><span class="nm">Герой</span></button><button class="slotX" data-clear="charClear" title="Убрать героя" aria-label="Убрать героя" hidden><svg class="i"><use href="#i-x"/></svg></button><button class="slotX two" data-clear="charClear2" title="Убрать второго героя" aria-label="Убрать второго героя" hidden><svg class="i"><use href="#i-x"/></svg></button></div>
+      <div class="slotW"><button class="slot" data-p="cost" title="Надеть одежду с картинки"><span class="ph"><svg class="i"><use href="#i-shirt"/></svg></span><span class="nm">Костюм</span></button><button class="slotX" data-clear="costClear" title="Убрать костюм" aria-label="Убрать костюм" hidden><svg class="i"><use href="#i-x"/></svg></button></div>
+      <div class="slotW"><button class="slot" data-p="ref" title="Повторить позу с картинки"><span class="ph"><svg class="i"><use href="#i-person-standing"/></svg></span><span class="nm">Поза</span></button><button class="slotX" data-clear="refClear" title="Убрать позу" aria-label="Убрать позу" hidden><svg class="i"><use href="#i-x"/></svg></button></div>
+      <div class="slotW"><button class="slot" data-p="sk" title="Дорисовать твой скетч или фотобаш"><span class="ph"><svg class="i"><use href="#i-pencil-line"/></svg></span><span class="nm">Набросок</span></button><button class="slotX" data-clear="skClear" title="Убрать набросок" aria-label="Убрать набросок" hidden><svg class="i"><use href="#i-x"/></svg></button></div>
     </div>
 
     <div class="pane" data-pane="char" hidden><div id="charCard" hidden>
-      <div class="ph2"><b>Герой</b><button class="link" id="charClear" hidden>убрать</button><button class="tg" id="charOn" title="Включить / выключить, не убирая картинку" hidden></button></div>
+      <div class="ph2"><b>Герой</b><button class="link" id="charClear" hidden><svg class="i"><use href="#i-trash-2"/></svg>убрать картинку</button><button class="tg" id="charOn" title="Включить / выключить, не убирая картинку" hidden></button></div>
       <div id="charGet" hidden>
         <p class="lead">Лицо с твоей картинки в любой сцене.</p>
         <button class="btn ghost wide" id="charGetBtn"></button>
@@ -118,7 +118,7 @@
             </div>
           </div>
           <div id="char2" hidden>
-            <div class="line lab"><b>Второй герой</b><button class="link" id="charClear2">убрать</button></div>
+            <div class="line lab"><b>Второй герой</b><button class="link" id="charClear2"><svg class="i"><use href="#i-trash-2"/></svg>убрать картинку</button></div>
             <div class="drop" id="charDrop2" tabindex="0" title="Ассет или любая картинка со вторым героем">
               <img id="charImg2" alt="" hidden>
               <div class="dropTxt" id="charTxt2"></div>
@@ -149,7 +149,7 @@
     </div></div>
 
     <div class="pane" data-pane="cost" hidden><div id="costCard" hidden>
-      <div class="ph2"><b>Костюм</b><button class="link" id="costClear" hidden>убрать</button><button class="tg" id="costOn" title="Включить / выключить, не убирая картинку" hidden></button></div>
+      <div class="ph2"><b>Костюм</b><button class="link" id="costClear" hidden><svg class="i"><use href="#i-trash-2"/></svg>убрать картинку</button><button class="tg" id="costOn" title="Включить / выключить, не убирая картинку" hidden></button></div>
       <div id="costGet" hidden>
         <p class="lead">Одежда с картинки переходит на твою героиню.</p>
         <button class="btn ghost wide" id="costGetBtn"></button>
@@ -178,7 +178,7 @@
     </div></div>
 
     <div class="pane" data-pane="ref" hidden><div id="refCard">
-      <div class="ph2"><b>Поза</b><button class="link" id="refClear" hidden>убрать</button></div>
+      <div class="ph2"><b>Поза</b><button class="link" id="refClear" hidden><svg class="i"><use href="#i-trash-2"/></svg>убрать картинку</button></div>
       <div class="drop" id="refDrop" tabindex="0" title="Перетащи картинку, вставь Ctrl+V или кликни">
         <img id="refImg" alt="" hidden>
         <div class="dropTxt" id="refTxt"></div>
@@ -200,7 +200,7 @@
     </div></div>
 
     <div class="pane" data-pane="sk" hidden><div id="skCard" hidden>
-      <div class="ph2"><b>Набросок</b><button class="link" id="skClear" hidden>убрать</button><button class="tg" id="skOn" title="Включить / выключить, не убирая картинку" hidden></button></div>
+      <div class="ph2"><b>Набросок</b><button class="link" id="skClear" hidden><svg class="i"><use href="#i-trash-2"/></svg>убрать картинку</button><button class="tg" id="skOn" title="Включить / выключить, не убирая картинку" hidden></button></div>
       <div class="drop" id="skDrop" tabindex="0" title="Грубый скетч, цветные пятна или фотобаш: Krea дорисует, композиция останется">
         <img id="skImg" alt="" hidden>
         <div class="dropTxt" id="skTxt"></div>
