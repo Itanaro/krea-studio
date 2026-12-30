@@ -30,6 +30,8 @@ const UI = (() => {
       for (const u of imgs) { const i = new Image(); i.src = u; i.alt = ''; i.draggable = false; ph.append(i); }
     }
     b.classList.toggle('has', imgs.length > 0); b.classList.toggle('off', imgs.length > 0 && !on);
+    const xs = b.parentElement.querySelectorAll('.slotX');   // крестик на каждой картинке
+    xs.forEach((x, i) => { x.hidden = b.hidden || i >= imgs.length; }); b.parentElement.classList.toggle('pair', imgs.length > 1);
     b.dataset.note = imgs.length && !on ? 'выкл.' : note || '';
   }
   const src = id => q(id).hidden ? [] : [q(id).getAttribute('src')].filter(Boolean);
@@ -71,6 +73,9 @@ const UI = (() => {
     document.addEventListener('click', () => pops(''));
     document.addEventListener('keydown', e => { if (e.key === 'Escape') pops(''); });
     for (const b of all('.slots .slot, .rowBtn')) b.addEventListener('click', () => open(b.dataset.p));
+    for (const x of all('.slotX')) x.addEventListener('click', e => { e.stopPropagation(); q(x.dataset.clear).click(); sync(); });
+    // Delete на слоте под фокусом убирает его картинку
+    for (const b of all('.slots .slot')) b.addEventListener('keydown', e => { if (e.key !== 'Delete') return; const x = [...b.parentElement.querySelectorAll('.slotX')].filter(x => !x.hidden).pop(); if (x) x.click(); });
     q('duoMode').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; S.char.duo = b.dataset.v; saveSoon(); sync(); });
     // картинку можно бросить прямо на слот, не раскрывая его; пока тащишь — слоты подсвечены
     const put = { char: (b, n) => CHARACTER.set(b, n), cost: (b, n) => COSTUME.set(b, n), sk: (b, n) => SKETCH.set(b, n), ref: (b, n) => setRef(b, n) };

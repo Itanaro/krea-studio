@@ -46,10 +46,16 @@ def compose(prompt, cost, lora=True):
     return f"{p}{end} The main character is wearing {d[0].lower() + d[1:]}, {TRIGGER}." if d else f"{p}{end} {TRIGGER.capitalize()}."
 
 
-def wear(desc, cost):
+def lead(n):
+    """Сколько первых шагов из n ведёт лора костюма. Проверено на 4090 (30.12): 3 из 8 хватает на крой и вышивку,
+    с 5 из 8 свет кадра уже глохнет и кожа становится фотографической."""
+    return max(1, round(n * 3 / 8))
+
+
+def wear(desc, cost, lora=True):
     """Описание героя вместе с одеждой: для кадра на двоих."""
     a, b = (str(x or "").strip().rstrip(".") for x in (desc, cost.get("desc")))
-    return ", wearing ".join(x for x in (a or "a person", b[:1].lower() + b[1:] if b else "the outfit from the picture") if x) + ", " + TRIGGER
+    return ", wearing ".join(x for x in (a or "a person", b[:1].lower() + b[1:] if b else "the outfit from the picture") if x) + (", " + TRIGGER if lora else "")
 
 
 # ------------------------------------------------------------------ подготовка рефа

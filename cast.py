@@ -37,8 +37,10 @@ APART = 0.0   # доля первых слоёв, где половины кад
 
 
 # просьба целиком, с началом ответа: так Qwen отвечает одним словом, а не рассуждает
+# (про обоих сразу: два вопроса подряд, даже отдельными узлами, иногда роняют ComfyUI — ошибка в её работе с памятью, поймано 30.12)
 SIDE_ASK = ("<|im_start|>user\n<|vision_start|><|image_pad|><|vision_end|>Two people are in this picture. "
-            "Is the person on the {0} a man or a woman?<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\nThe person on the {0} is a")
+            "Is the person on the left a man or a woman? And the person on the right?<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n"
+            "The person on the left is a")
 
 
 # ------------------------------------------------------------------ места и слова
@@ -112,9 +114,9 @@ def draft(prompt, descs):
 
 
 def mirrored(left, says):
-    """left — кто должен быть слева; says — что описывалка ответила про левого и про правого. Отражаем, только если оба ответа против."""
-    got = [(re.match(r"\W*(woman|man)\b", t or "", re.I) or [None, ""])[1].lower() for t in says]
-    return bool(got[0] and got[1] and got[0] != got[1] and got[0] != left)
+    """left — кто должен быть слева; says — ответ описывалки: «woman, and the person on the right is a man». Отражаем, только если оба против."""
+    got = [x.lower() for x in re.findall(r"\b(woman|man)\b", says or "", re.I)[:2]]
+    return len(got) == 2 and got[0] != got[1] and got[0] != left
 
 
 def assign(points, faces, W, H):
@@ -417,18 +419,17 @@ if READY:
 
     class CastSide:
         """Узел: описывалка (Qwen3-VL самой Креи) сказала, кто слева и кто справа; если наоборот — отражаем черновик.
-        Спрашивают обычные узлы TextGenerate: два ответа подряд внутри одного узла роняют ComfyUI (память кодировщика чистится между узлами)."""
+        Спрашивает обычный узел TextGenerate, один раз на кадр."""
         CATEGORY, FUNCTION, RETURN_TYPES = "krea_studio", "run", ("IMAGE",)
 
         @classmethod
         def INPUT_TYPES(cls):
             t = ("STRING", {"forceInput": True})
-            return {"required": {"image": ("IMAGE",), "left": (["man", "woman"],), "says_left": t, "says_right": t}}
+            return {"required": {"image": ("IMAGE",), "left": (["man", "woman"],), "says": t}}
 
-        def run(self, image, left, says_left, says_right):
-            says = [says_left, says_right]
+        def run(self, image, left, says):
             flip = mirrored(left, says)
-            print(f"[krea-studio] двое: слева нужен {left}, на черновике {[t.strip()[:12] for t in says]}{' — отражаю' if flip else ''}")
+            print(f"[krea-studio] двое: слева нужен {left}, на черновике «{says.strip()[:60]}»{' — отражаю' if flip else ''}")
             return (torch.flip(image, dims=[2]) if flip else image,)
 
     NODES = {"KreaStudioCastSide": CastSide, "KreaStudioCastModel": CastModel, "KreaStudioCastText": CastText, "KreaStudioCastSeat": CastSeat}
