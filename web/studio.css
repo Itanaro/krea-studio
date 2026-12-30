@@ -207,6 +207,7 @@ input[type=range]::-moz-range-thumb { width: 16px; height: 16px; border-radius: 
 .palTools input { width: 82px; margin-left: auto; padding: 3px 8px; font-size: 12.5px; }
 .palSets { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
 .palSets button { height: 24px; border-radius: 7px; } .palSets button:hover { outline: 2px solid var(--ink-2); }
+.vnRow { display: flex; align-items: center; justify-content: space-between; min-height: 34px; font-size: 13px; color: var(--ink-2); }
 .hzRow { display: grid; grid-template-columns: 104px 1fr auto; gap: 10px; align-items: center; font-size: 13px; color: var(--ink-2); }
 
 .lora { padding: 4px 0; } .lora.off { opacity: .5; }

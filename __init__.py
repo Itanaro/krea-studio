@@ -26,6 +26,8 @@ from aiohttp import web, ClientSession
 import folder_paths
 from server import PromptServer
 
+from . import style as STYLE
+
 try:
     from . import fp8 as FP8
 except Exception:   # на всякий случай — студия работает и без быстрой копии
@@ -93,14 +95,6 @@ NEG = ("oversaturated, HDR, overly sharp, plastic skin, glossy skin, airbrushed,
 # размеры 2K (как в 5-НАРИСОВАТЬ.bat); 1K — ровно вдвое меньше
 FORMATS = {"3:4": (1536, 2048), "4:3": (2048, 1536), "16:9": (2048, 1152),
            "9:16": (1152, 2048), "1:1": (2048, 2048), "2:3": (1376, 2048), "3:2": (2048, 1376)}
-
-DESCRIBE_ASK = (
-    "Write a prompt for an image generator that would recreate this picture. "
-    "Use 3 to 6 plain English sentences, no lists, no tags, no quality words. "
-    "Order: who is in the frame (short appearance, clothing or nudity as it is), "
-    "what exactly they are doing and their pose, where they are, "
-    "where the light comes from and its color, and the mood. "
-    "Describe what you see frankly and precisely. Do not mention the art style. Output only the prompt.")
 
 DEFAULT_PRESETS = [
     {"id": "nova-albron", "name": "VisualNOVA + Albron", "builtin": True,
@@ -240,6 +234,7 @@ def draw_graph(o, seed, prefix):
         m = ["53", 0]
     neg = o.get("negative") or NEG
     pal, haze = (o.get("palette"), o.get("haze")) if PAL else (None, None)
+    o = dict(o, prompt=STYLE.scene(o["prompt"], bool(PAL and (pal or o.get("light")))))
     if not is_turbo(model):   # RAW (52 шага) карту не «переваривает»: остаётся цветной туман. Там — только фраза
         pal = dict(pal, map=False, strength=max(0.3, pal["strength"])) if pal else None
         haze = dict(haze, map=False) if haze else None
@@ -250,7 +245,7 @@ def draw_graph(o, seed, prefix):
         text = CHAR.compose(o["prompt"], char) if char else o["prompt"]
         if cost:
             text = COST.compose(text, cost)
-    tail = PAL.compose("", pal, haze, o.get("light")) if PAL else ""
+    tail = (STYLE.VN if o.get("vn") else "") + (PAL.compose("", pal, haze, o.get("light")) if PAL else "")
     if sk and sk["kind"] == "color":   # плоские пятна тянут к мультяшной заливке
         tail += SKETCH.finish_words(o["prompt"])
     text = SHOT.frame(text, shot, tail) if shot else text + tail
@@ -400,12 +395,13 @@ def finish_graph(o, image, passes, sigma, seed, prefix):
         g[str(400 + i)] = {"class_type": "LoraLoaderModelOnly", "inputs": {"model": m, "lora_name": l["name"], "strength_model": float(l.get("weight", 1.0))}}
         m = [str(400 + i), 0]
     # слова плана («в рост», «крупный») не берём: 4K рисуется кусками, и в каждом куске появился бы свой человечек
+    o = dict(o, prompt=STYLE.scene(o["prompt"], bool(o.get("palette") or o.get("light"))))
     char = o.get("char")
     # двое героев: внешность уже на картинке, а одно описание на весь кадр сделало бы лица одинаковыми
     text = CHAR.compose(o["prompt"], char) if CHAR and char and not char.get("two") else o["prompt"]
     if COST and o.get("cost") and not (char and char.get("two")):
         text = COST.compose(text, o["cost"], lora=False)
-    text = PAL.compose(text, o.get("palette"), o.get("haze"), o.get("light")) + FIN.SUFFIX
+    text = PAL.compose(text + (STYLE.VN if o.get("vn") else ""), o.get("palette"), o.get("haze"), o.get("light")) + FIN.SUFFIX
     g["5"] = {"class_type": "CLIPTextEncode", "inputs": {"clip": ["2", 0], "text": text}}
     g["6"] = {"class_type": "CLIPTextEncode", "inputs": {"clip": ["2", 0], "text": NEG}}
     out = FIN.add_passes(g, m, ["5", 0], ["6", 0], ["3", 0], ["4", 0], passes, sigma, seed, o["cfg"], PAL.sigmas, o["steps"])
@@ -447,12 +443,15 @@ def describe_graph(image_name, ask=None, sample=False, attempt=0, face=False, co
     if costume:
         prefix = "A"
         ask = RAW_TEMPLATE.format(ask=COST.COST_ASK, prefix=prefix)
+    if not ask:   # начало ответа вписано за модель: иначе на тёмных кадрах она сразу пишет «The light:», без сцены
+        prefix = "A"
+        ask = RAW_TEMPLATE.format(ask=STYLE.ASK, prefix=prefix)
     g = {
         "1": {"class_type": "CLIPLoader", "inputs": {"clip_name": TE, "type": "krea2", "device": "default"}},
         "2": {"class_type": "LoadImage", "inputs": {"image": image_name}},
         "3": {"class_type": "ImageScaleToTotalPixels", "inputs": {"image": ["2", 0], "upscale_method": "area", "megapixels": mp, "resolution_steps": 1}},
-        "4": {"class_type": "TextGenerate", "inputs": dict({"clip": ["1", 0], "prompt": ask or DESCRIBE_ASK, "image": ["3", 0],
-                                                         "max_length": 320, "sampling_mode": "off"}, **(SAMPLE if sample else {}))},
+        "4": {"class_type": "TextGenerate", "inputs": dict({"clip": ["1", 0], "prompt": ask, "image": ["3", 0],
+                                                         "max_length": 400, "sampling_mode": "off"}, **(SAMPLE if sample else {}))},
         "5": {"class_type": "PreviewAny", "inputs": {"source": ["4", 0]}},
     }
     if sample:
@@ -1002,7 +1001,7 @@ async def _queue(request):
     base = dict(o, prompt=prompt, w=w, h=h, format=fmt, char=char, cost=cost, sketch=sketch,
                 palette=PAL.clean(o.get("palette")) if PAL else None, light=o.get("light") if PAL and o.get("light") in PAL.LIGHTS else None,
                 shot=o.get("shot") if SHOT and o.get("shot") in SHOT.SHOTS and not ref and not sketch else None,
-                haze=PAL.clean_haze(o.get("haze")) if PAL else None,
+                haze=PAL.clean_haze(o.get("haze")) if PAL else None, vn=o.get("vn") is not False,
                 steps=int(o.get("steps") or d_steps), cfg=float(o.get("cfg") or d_cfg))
     day = datetime.datetime.now().strftime("%Y-%m-%d")
     batch = _batch(o)
@@ -1044,7 +1043,7 @@ async def _queue(request):
     for i, (st, sd, label) in enumerate(jobs):
         seeds.append(sd)
         meta = {k: st.get(k) for k in ("prompt", "model", "loras", "format", "quality", "w", "h", "steps", "cfg",
-                                        "ref", "control", "strength", "preset", "palette", "haze", "light", "shot", "char", "cost", "sketch")}
+                                        "ref", "control", "strength", "preset", "palette", "haze", "light", "shot", "char", "cost", "sketch", "vn")}
         if st.get("sketch"):   # без служебных пометок: «Ещё раз» решит заново, есть ли лора линий
             meta["sketch"] = {k: st["sketch"][k] for k in ("name", "kind", "free")}
         meta.update(seed=sd, group=group, index=i + batch.get("index", 0), label=label, compare=bool(label), cols=cols or None)
@@ -1110,7 +1109,7 @@ async def _queue_finish(o, cid):
     fw, fh = passes[-1][:2]
     rel = os.path.relpath(src, root).replace("\\", "/")
     fin = {"size": size, "strength": strength, "from": {"subfolder": os.path.dirname(rel), "filename": os.path.basename(rel)}}
-    keep = ("prompt", "model", "loras", "format", "quality", "ref", "control", "strength", "preset", "palette", "haze", "light", "shot", "char", "cost", "sketch")
+    keep = ("prompt", "model", "loras", "format", "quality", "ref", "control", "strength", "preset", "palette", "haze", "light", "shot", "char", "cost", "sketch", "vn")
     # quality и format — как у черновика: «Ещё 4 таких» рисует снова черновики
     out = dict({k: meta.get(k) for k in keep}, model=model, loras=loras, w=fw, h=fh, steps=FIN.STEPS, cfg=1.0, seed=meta.get("seed"),
                group=group, index=batch.get("index", 0), label="", compare=False, finish=fin)
