@@ -7,7 +7,7 @@ const DEF = {
   loras: [{ name: 'albron-v1-krea2-krea-2-base-epoch-08.safetensors', weight: 0.9, on: true }],
   preset: 'nova-albron', ref: null, control: 'depth', strength: 1, format: '3:4', quality: '2k', count: 4,
   seed: '', steps: '', cfg: '', negative: '', mode: 'draw', prompt: '',
-  pal: PALETTE.def(), haze: HAZE.def(), light: '', shot: '', char: CHARACTER.def(), cost: COSTUME.def(), sketch: null, fin: { str: 'mid' },
+  pal: PALETTE.def(), haze: HAZE.def(), light: '', shot: '', char: CHARACTER.def(), cost: COSTUME.def(), sketch: null, vn: true, fin: { str: 'mid' },
   cmp: { loras: ['albron-v1-krea2-krea-2-base-epoch-08.safetensors'], weights: '0, 0.3, 0.6, 0.9, 1.2', seeds: 1 },
 };
 const FMT = { '3:4': [1536, 2048], '4:3': [2048, 1536], '16:9': [2048, 1152], '9:16': [1152, 2048], '1:1': [2048, 2048], '2:3': [1376, 2048], '3:2': [2048, 1376] };
@@ -333,6 +333,9 @@ function cmpWeights() {
 }
 
 /* ---------------------------------------------------------------- заказ */
+// «Стиль ВН» (style.py). У картинок до 1.14 отметки нет — для них остаётся то, что сейчас в окне
+const vnOf = m => m.vn == null ? {} : { vn: m.vn };
+function vnUi() { $('vnOn').classList.toggle('on', S.vn !== false); $('vnOn').setAttribute('aria-pressed', S.vn !== false); }
 function orderBody(extra = {}) {
   S.prompt = $('prompt').value;
   const b = {
@@ -341,7 +344,7 @@ function orderBody(extra = {}) {
     seed: S.seed === '' ? null : +S.seed, steps: S.steps === '' ? null : +S.steps, cfg: S.cfg === '' ? null : +S.cfg,
     negative: S.negative || null,
     ref: S.ref && isTurbo(S.model) ? S.ref.name : '', control: S.control, strength: +S.strength,
-    palette: PALETTE.order(S.pal), haze: HAZE.order(S.haze), light: S.light || null, shot: S.shot || null, char: CHARACTER.order(), cost: COSTUME.order(), sketch: SKETCH.order(),
+    palette: PALETTE.order(S.pal), haze: HAZE.order(S.haze), light: S.light || null, shot: S.shot || null, char: CHARACTER.order(), cost: COSTUME.order(), sketch: SKETCH.order(), vn: S.vn !== false,
   };
   if (S.mode === 'compare') b.compare = { loras: S.cmp.loras.filter(Boolean), weights: cmpWeights(), seeds: S.cmp.seeds };
   Object.assign(b, extra);
@@ -356,7 +359,7 @@ async function submit(body) {
   try {
     const r = await api('/krea/api/queue', body);
     const meta = { prompt: body.prompt, model: body.model, loras: body.loras, w: r.w, h: r.h, format: r.format, ref: body.ref,
-                   control: body.control, strength: body.strength, palette: body.palette, haze: body.haze, light: body.light, shot: body.ref || body.sketch ? null : body.shot, char: body.char, cost: body.cost, sketch: body.sketch, compare: !!body.compare, quality: body.quality };
+                   control: body.control, strength: body.strength, palette: body.palette, haze: body.haze, light: body.light, shot: body.ref || body.sketch ? null : body.shot, char: body.char, cost: body.cost, sketch: body.sketch, vn: body.vn, compare: !!body.compare, quality: body.quality };
     const g = makeGroup(meta, true);
     r.ids.forEach((id, i) => {
       const cell = waitCell(g, r.w, r.h, (r.labels || [])[i] || '');
@@ -399,6 +402,7 @@ function cleanDescribed(t) {
     if (s === before) break;
   }
   s = s.trim().replace(/^["«“]+|["»”]+$/g, '').trim();
+  s = s.replace(/\b(?:No|There are no) (?:people|characters|figures)[^.]*\.\s*/gi, '').replace(/\b(?:blurred|blurry|out-of-focus) /gi, '').replace(/,? (?:which (?:is|are) )?(?:slightly |softly )?out of focus/gi, '');
   return s.replace(/\s*\n+\s*/g, ' ').replace(/ {2,}/g, ' ');
 }
 function describeOnce(imageName, attempt, extra) {
@@ -477,7 +481,7 @@ function makeGroup(m, fresh) {
   const again = el('button', 'mini', 'Ещё раз');
   again.title = 'Нарисовать столько же с новыми сидами';
   again.onclick = () => submit(orderBody({ prompt: m.prompt || '', model: m.model || S.model, loras: m.loras || [], seed: null,
-    ref: m.ref || '', control: m.control || 'depth', strength: m.strength != null ? m.strength : 1, palette: m.palette || null, haze: m.haze || null, light: m.light || null, shot: m.shot || null, char: m.char || null, cost: m.cost || null, sketch: m.sketch || null,
+    ref: m.ref || '', control: m.control || 'depth', strength: m.strength != null ? m.strength : 1, palette: m.palette || null, haze: m.haze || null, light: m.light || null, shot: m.shot || null, char: m.char || null, cost: m.cost || null, sketch: m.sketch || null, ...vnOf(m),
     format: m.format || S.format, quality: m.quality || S.quality, count: Math.max(1, g.querySelectorAll('.cell').length) , compare: undefined }));
   if (!m.compare && !m.finish) btns.append(again);
   btns.append(reuse);
@@ -570,6 +574,7 @@ function takeSettings(m) {
   if (m.palette) Object.assign(S.pal, JSON.parse(JSON.stringify(m.palette))); else S.pal.on = false;
   S.haze = HAZE.from(m.haze); S.light = m.light || ''; LIGHTS.show(S.light); S.shot = m.shot || ''; segSet('shot', S.shot); CHARACTER.show(CHARACTER.from(m.char)); COSTUME.show(COSTUME.from(m.cost)); SKETCH.show(SKETCH.from(m.sketch));
   PALETTE.show(S.pal); HAZE.show(S.haze);
+  Object.assign(S, vnOf(m)); vnUi();
   S.preset = '';
   fillModels(); renderLoras(); fillPresets(); renderRef(); saveSoon();
   toast('Настройки взяты' + (m.seed ? ' (сид ' + m.seed + ' — впиши, если нужен тот же)' : '') + (hadRef ? '. Реф позы убрала: эта картинка нарисована без него' : ''));
@@ -961,7 +966,7 @@ async function init() {
   if (!saved || !saved.quality) { if (INFO.vram_mb && INFO.vram_mb < 15000) S.quality = '1k'; }
   $('prompt').value = S.prompt || '';
   SKETCH.show(S.sketch); fillModels(); renderLoras(); fillPresets(); renderRef(); SKETCH.resume(); PALETTE.show(S.pal); HAZE.show(S.haze); LIGHTS.show(S.light); segSet('shot', S.shot); CHARACTER.show(S.char); CHARACTER.resume(); COSTUME.show(S.cost); COSTUME.resume();
-  segSet('format', S.format); segSet('quality', S.quality); segSet('mode', S.mode); segSet('cmpSeeds', S.cmp.seeds);
+  vnUi(); segSet('format', S.format); segSet('quality', S.quality); segSet('mode', S.mode); segSet('cmpSeeds', S.cmp.seeds);
   $('count').textContent = S.count; $('seed').value = S.seed; seedUi(); $('steps').value = S.steps; $('cfg').value = S.cfg; $('negative').value = S.negative;
   $('cmpWeights').value = S.cmp.weights; renderCmpLoras();
   modeUi();
@@ -1082,6 +1087,7 @@ $('seedLock').onclick = () => {
   const v = lastSeed || Math.floor(Math.random() * 2147483646) + 1;
   setSeed(v); toast('Сид зафиксирован: ' + v + (lastSeed ? ' (как у последней картинки)' : ''));
 };
+$('vnOn').onclick = () => { S.vn = S.vn === false; vnUi(); saveSoon(); };
 $('steps').oninput = () => { S.steps = $('steps').value.replace(/\D/g, ''); saveSoon(); };
 $('cfg').oninput = () => { S.cfg = $('cfg').value.replace(',', '.'); saveSoon(); };
 $('negative').oninput = () => { S.negative = $('negative').value; saveSoon(); };
@@ -1177,7 +1183,7 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('finDlg
 $('vMore').onclick = () => {
   const m = vCells[vIdx]._meta || {};
   const b = orderBody({ prompt: m.prompt || $('prompt').value, model: m.model || S.model, loras: m.loras || S.loras.filter(l => l.on),
-                        count: 4, seed: null, ref: m.ref || '', control: m.control || S.control, strength: m.strength != null ? m.strength : S.strength, palette: m.palette || null, haze: m.haze || null, light: m.light || null, shot: m.shot || null, char: m.char || null, cost: m.cost || null, sketch: m.sketch || null,
+                        count: 4, seed: null, ref: m.ref || '', control: m.control || S.control, strength: m.strength != null ? m.strength : S.strength, palette: m.palette || null, haze: m.haze || null, light: m.light || null, shot: m.shot || null, char: m.char || null, cost: m.cost || null, sketch: m.sketch || null, ...vnOf(m),
                         format: m.format || S.format, quality: m.quality || S.quality });
   delete b.compare;
   $('viewer').hidden = true; submit(b);
