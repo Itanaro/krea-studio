@@ -27,7 +27,7 @@ const COSTUME = (() => {
     drawDl();
     E('costImg').hidden = !c; E('costTxt').hidden = !!c && !busy; E('costOpts').hidden = !c;
     if (c) { const u = urlOf(c.name); if (E('costImg').getAttribute('src') !== u) E('costImg').src = u; }
-    E('costTxt').textContent = busy ? 'Готовлю костюм…' : 'Брось сюда картинку с костюмом, кликни или вставь Ctrl+V';
+    E('costTxt').textContent = busy ? 'Готовлю костюм…' : PAD.on ? 'Нажми и выбери картинку. Можно и перетащить' : 'Брось сюда картинку с костюмом, кликни или вставь Ctrl+V';
     const box = E('costCrops'); box.innerHTML = '';
     box.hidden = C.crops.length < 2;
     C.crops.forEach((x, i) => {

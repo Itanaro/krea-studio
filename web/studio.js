@@ -84,7 +84,7 @@ async function pollGpu() {
       $('gpuTemp').textContent = g.temp ? `${Math.round(g.temp)}°C · ${Math.round(g.power || 0)} Вт` : '';
     }
   } catch (e) {
-    if (++offlineHits >= 3 && !restarting) $('offline').hidden = false;
+    if (++offlineHits >= 3 && !restarting) { $('offline').hidden = false; PAD.lost(); }
   }
 }
 
@@ -279,7 +279,7 @@ async function setRef(blob, fname) {
 function renderRef() {
   const has = !!S.ref;
   $('refImg').hidden = !has; $('refClear').hidden = !has; $('refTxt').hidden = has; $('refOpts').hidden = !has;
-  $('refTxt').textContent = 'Брось сюда картинку с нужной позой, кликни или вставь Ctrl+V';
+  $('refTxt').textContent = PAD.on ? 'Нажми и выбери картинку. Можно и перетащить' : 'Брось сюда картинку с нужной позой, кликни или вставь Ctrl+V';
   if (has) $('refImg').src = S.ref.url;
   const like = has || !!SKETCH.size();
   $('fmtRef').disabled = !like; $('fmtRef').textContent = SKETCH.size() ? 'как набросок' : 'как поза';
@@ -296,7 +296,7 @@ function dropZone(zone, onImage) {
     const f = [...(e.dataTransfer.files || [])].find(x => /^image\//.test(x.type));
     if (f) return onImage(f, f.name);
     const url = e.dataTransfer.getData('text/uri-list') || e.dataTransfer.getData('text/plain');
-    if (url && /^\/view\?|^https?:\/\/127\.0\.0\.1/.test(url)) {
+    if (url && /^\/view\?|^https?:\/\/127\.0\.0\.1/.test(url) || url && url.startsWith(location.origin + '/view?')) {
       const b = await (await fetch(url)).blob(); onImage(b, 'from_gallery.png');
     }
   });
@@ -524,10 +524,11 @@ function fillCell(c, im, meta) {
   c._im = im; c._meta = meta || {};
   const acts = el('div', 'acts');
   const mk = (t, title, fn) => { const b = el('button'); b.append(ico(t)); b.title = title; b.onclick = e => { e.stopPropagation(); fn(); }; acts.appendChild(b); };
+  if (PAD.on) mk('share', 'Сохранить или отправить', () => PAD.share(viewUrl(im), im.filename));
   mk('copy', 'Копировать (потом Ctrl+V в Проявку)', () => copyCell(c));
   if (canFinish(meta)) mk('sparkles', 'Довести до 2K с деталями', () => askFinish(c));
-  mk('person-standing', 'Взять позу', () => asRef(c));
-  mk('folder-open', 'Показать в папке', () => api('/krea/api/open', { subfolder: im.subfolder, filename: im.filename }).catch(e => toast(e.message)));
+  if (!PAD.on) mk('person-standing', 'Взять позу', () => asRef(c));
+  if (!PAD.on) mk('folder-open', 'Показать в папке', () => api('/krea/api/open', { subfolder: im.subfolder, filename: im.filename }).catch(e => toast(e.message)));
   mk('trash-2', 'В Корзину Windows', () => trashCells([c]));
   c.appendChild(acts);
   c.onclick = () => openViewer(c);
@@ -871,7 +872,7 @@ function toggleLog(open) {
 
 /* ---------------------------------------------------------------- живые события */
 function connectWs() {
-  const ws = new WebSocket(`ws://${location.host}/ws?clientId=${CID}`);
+  const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws?clientId=${CID}`);
   ws.onmessage = ev => {
     if (typeof ev.data !== 'string') return;
     let m; try { m = JSON.parse(ev.data); } catch (e) { return; }
@@ -936,6 +937,7 @@ async function asRef(c) {
   UI.open('ref'); await setRef(b, 'ref_from_' + c._im.filename); toast('Взяла позу');
 }
 async function copyCell(c) {
+  if (PAD.on) return PAD.copy(viewUrl(c._im));
   try {
     const b = await (await fetch(viewUrl(c._im))).blob();
     await navigator.clipboard.write([new ClipboardItem({ [b.type || 'image/png']: b })]);
@@ -954,7 +956,7 @@ async function init() {
     S.cmp = Object.assign({}, DEF.cmp, S.cmp || {});
     S.fin = Object.assign({}, DEF.fin, S.fin || {});
     S.pal = Object.assign(PALETTE.def(), S.pal || {}); S.haze = HAZE.from(S.haze);
-  } catch (e) { $('offline').hidden = false; setTimeout(init, 3000); return; }
+  } catch (e) { $('offline').hidden = false; PAD.lost(); setTimeout(init, 3000); return; }
   if (!INFO.models.includes(S.model) && INFO.models.length) S.model = INFO.models.find(isTurbo) || INFO.models[0];
   // лоры, которых нет на диске (у коллег может не быть Albron), — убираем, иначе ComfyUI откажет весь заказ
   const lost = S.loras.filter(l => l.name && !INFO.loras.includes(l.name));
@@ -1148,7 +1150,7 @@ $('vClose').onclick = () => { $('viewer').hidden = true; };
 $('vPrev').onclick = () => vStep(-1);
 $('vNext').onclick = () => vStep(1);
 $('vCopy').onclick = vCopy;
-$('vFolder').onclick = () => { const c = vCells[vIdx]; api('/krea/api/open', { subfolder: c._im.subfolder, filename: c._im.filename }).catch(e => toast(e.message)); };
+$('vFolder').onclick = () => { const c = vCells[vIdx]; if (PAD.on) return PAD.share(viewUrl(c._im), c._im.filename); api('/krea/api/open', { subfolder: c._im.subfolder, filename: c._im.filename }).catch(e => toast(e.message)); };
 $('vSeed').onclick = () => { const m = vCells[vIdx]._meta || {}; if (!m.seed) return toast('У этой картинки сид не записан'); setSeed(m.seed); toast('Сид зафиксирован: ' + m.seed); };
 $('vAsChar').onclick = async () => {
   const c = vCells[vIdx], b = await (await fetch(viewUrl(c._im))).blob();
@@ -1204,4 +1206,5 @@ CHARACTER.init(saveSoon);
 SKETCH.init(saveSoon, () => { renderRef(); });
 COSTUME.init(saveSoon);
 LIGHTS.init(id => { S.light = id; saveSoon(); });
+PAD.init();
 init();

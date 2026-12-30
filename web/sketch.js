@@ -22,7 +22,7 @@ const SKETCH = (() => {
     E('skOn').hidden = E('skClear').hidden = E('skOpts').hidden = E('skImg').hidden = !has;
     E('skOn').classList.toggle('on', K.on); E('skOpts').classList.toggle('off', !K.on);
     E('skTxt').hidden = has && !busy;
-    E('skTxt').textContent = busy ? 'Загружаю…' : 'Брось сюда скетч или фотобаш, кликни или вставь Ctrl+V';
+    E('skTxt').textContent = busy ? 'Загружаю…' : PAD.on ? 'Нажми и выбери картинку. Можно и перетащить' : 'Брось сюда скетч или фотобаш, кликни или вставь Ctrl+V';
     if (has) { const u = urlOf(K.name); if (E('skImg').getAttribute('src') !== u) E('skImg').src = u; }
     segSet('skKind', K.kind);
     E('skFree').value = K.free; E('skFreeOut').textContent = Math.round(K.free * 100) + '%'; E('skWord').textContent = word();

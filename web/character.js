@@ -26,7 +26,7 @@ const CHARACTER = (() => {
     const n = N(i), c = cur(i), h = H(i);
     E('charImg' + n).hidden = !c; E('charTxt' + n).hidden = !!c && !busy[i]; E('charOpts' + n).hidden = !c;
     if (c) { const u = urlOf(c.name); if (E('charImg' + n).getAttribute('src') !== u) E('charImg' + n).src = u; }
-    E('charTxt' + n).textContent = busy[i] ? 'Ищу лицо…' : 'Брось сюда ассет или картинку с героем, кликни или вставь Ctrl+V';
+    E('charTxt' + n).textContent = busy[i] ? 'Ищу лицо…' : PAD.on ? 'Нажми и выбери картинку. Можно и перетащить' : 'Брось сюда ассет или картинку с героем, кликни или вставь Ctrl+V';
     const box = E('charFaces' + n); box.innerHTML = '';
     box.hidden = h.crops.length < 2;
     h.crops.forEach((x, k) => {
